@@ -1,5 +1,36 @@
-use crate::model::{AppLanguage, ThemeMode};
-use eframe::egui::{self, Color32, Stroke, Visuals};
+use crate::model::{AppLanguage, FONT_FAMILY_UI_MEDIUM, ThemeMode};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontFamily, FontId, Margin, RichText, Stroke, TextStyle, Vec2,
+    Visuals, epaint::Shadow,
+};
+
+// Skala spacing grid 4px (konsisten di seluruh UI RustNotes)
+pub const SPACE_XS: f32 = 4.0;
+pub const SPACE_SM: f32 = 8.0;
+pub const SPACE_MD: f32 = 12.0;
+pub const SPACE_LG: f32 = 16.0;
+pub const SPACE_XL: f32 = 20.0;
+pub const SPACE_2XL: f32 = 24.0;
+
+// Tinggi baris, tombol, dan lebar panel standar
+pub const ROW_COMPACT: f32 = 32.0;
+pub const ROW_DEFAULT: f32 = 36.0;
+pub const SIDEBAR_LIBRARY_WIDTH: f32 = 240.0;
+pub const SIDEBAR_LIBRARY_COLLAPSED: f32 = 64.0;
+pub const SIDEBAR_EDITOR_WIDTH: f32 = 224.0;
+
+// Skala radius sudut & aturan nested radius (inner = outer - padding, min 4)
+pub const RADIUS_SM: f32 = 4.0;
+pub const RADIUS_MD: f32 = 8.0;
+pub const RADIUS_LG: f32 = 12.0;
+pub const RADIUS_XL: f32 = 14.0;
+
+// Skala tipografi 5 tingkat
+pub const TYPE_META: f32 = 12.0;
+pub const TYPE_SECONDARY: f32 = 13.0;
+pub const TYPE_BODY: f32 = 14.0;
+pub const TYPE_HEADING: f32 = 18.0;
+pub const TYPE_TITLE: f32 = 26.0;
 
 pub fn resolve_theme_mode(ctx: &egui::Context, theme_mode: ThemeMode) -> ThemeMode {
     match theme_mode {
@@ -12,15 +43,17 @@ pub fn resolve_theme_mode(ctx: &egui::Context, theme_mode: ThemeMode) -> ThemeMo
     }
 }
 
-/// Palet warna antarmuka terpadu untuk Dark Theme & Light Theme agar seluruh teks,
-/// kartu, bilah mengambang, sidebar, dan kontrol selalu memiliki kontras tajam.
+/// Palet warna antarmuka terpadu untuk Dark Theme (Neutral Graphite) & Light Theme (Warm Paper),
+/// diturunkan dari identitas buku hardcover biru-indigo & pita pembatas ochre khas RustNotes.
 #[derive(Clone, Copy, Debug)]
 pub struct UiPalette {
     pub is_dark: bool,
     pub bg_panel: Color32,
     pub bg_sidebar: Color32,
+    pub bg_canvas_desk: Color32,
     pub bg_card: Color32,
     pub bg_card_hover: Color32,
+    pub bg_raised: Color32,
     pub bg_card_selected: Color32,
     pub bg_elevated: Color32,
     pub bg_input: Color32,
@@ -34,9 +67,14 @@ pub struct UiPalette {
     pub accent: Color32,
     pub accent_soft_bg: Color32,
     pub accent_text: Color32,
+    pub primary_btn_bg: Color32,
+    pub primary_btn_hover: Color32,
+    pub text_on_primary_btn: Color32,
     pub btn_neutral_bg: Color32,
     pub btn_neutral_hover: Color32,
     pub btn_neutral_text: Color32,
+    pub ribbon: Color32,
+    pub ribbon_soft_bg: Color32,
     pub danger: Color32,
     pub danger_soft_bg: Color32,
     pub success: Color32,
@@ -66,117 +104,304 @@ impl UiPalette {
     pub fn dark() -> Self {
         Self {
             is_dark: true,
-            bg_panel: Color32::from_rgb(29, 27, 28),
-            bg_sidebar: Color32::from_rgb(25, 24, 25),
-            bg_card: Color32::from_rgb(42, 40, 42),
-            bg_card_hover: Color32::from_rgb(54, 52, 55),
-            bg_card_selected: Color32::from_rgb(39, 54, 91),
-            bg_elevated: Color32::from_rgba_unmultiplied(30, 31, 36, 242),
-            bg_input: Color32::from_rgb(20, 19, 20),
-            border_subtle: Color32::from_rgb(65, 63, 68),
-            border_strong: Color32::from_rgb(92, 90, 96),
-            border_accent: Color32::from_rgb(76, 147, 236),
-            text_primary: Color32::from_rgb(245, 246, 248),
-            text_secondary: Color32::from_rgb(200, 204, 212),
-            text_muted: Color32::from_rgb(148, 152, 160),
+            bg_panel: Color32::from_rgb(20, 20, 21), // #141415
+            bg_sidebar: Color32::from_rgb(15, 15, 16), // #0F0F10
+            bg_canvas_desk: Color32::from_rgb(16, 16, 18), // #101012
+            bg_card: Color32::from_rgb(26, 26, 28),  // #1A1A1C
+            bg_card_hover: Color32::from_rgb(35, 35, 38), // #232326
+            bg_raised: Color32::from_rgb(35, 35, 38), // #232326
+            bg_card_selected: Color32::from_rgb(29, 42, 63), // #1D2A3F
+            bg_elevated: Color32::from_rgba_unmultiplied(26, 26, 29, 246),
+            bg_input: Color32::from_rgb(17, 17, 19), // #111113
+            border_subtle: Color32::from_rgba_unmultiplied(237, 237, 237, 22),
+            border_strong: Color32::from_rgba_unmultiplied(237, 237, 237, 44),
+            border_accent: Color32::from_rgb(75, 137, 220), // #4B89DC
+            text_primary: Color32::from_rgb(237, 237, 237), // #EDEDED
+            text_secondary: Color32::from_rgb(164, 164, 170), // #A4A4AA
+            text_muted: Color32::from_rgb(133, 133, 139),   // #85858B
             text_on_accent: Color32::WHITE,
-            accent: Color32::from_rgb(0, 114, 206),
-            accent_soft_bg: Color32::from_rgb(39, 54, 91),
-            accent_text: Color32::from_rgb(104, 172, 250),
-            btn_neutral_bg: Color32::from_rgb(52, 56, 66),
-            btn_neutral_hover: Color32::from_rgb(68, 74, 88),
-            btn_neutral_text: Color32::from_rgb(240, 243, 248),
-            danger: Color32::from_rgb(248, 102, 96),
-            danger_soft_bg: Color32::from_rgb(175, 55, 55),
-            success: Color32::from_rgb(102, 214, 134),
-            warning: Color32::from_rgb(245, 185, 66),
+            accent: Color32::from_rgb(59, 122, 209), // #3B7AD1
+            accent_soft_bg: Color32::from_rgb(30, 46, 71), // #1E2E47
+            accent_text: Color32::from_rgb(123, 176, 245), // #7BB0F5
+            primary_btn_bg: Color32::from_rgb(237, 237, 237), // #EDEDED
+            primary_btn_hover: Color32::WHITE,
+            text_on_primary_btn: Color32::from_rgb(20, 20, 21), // #141415
+            btn_neutral_bg: Color32::from_rgb(35, 35, 38),      // #232326
+            btn_neutral_hover: Color32::from_rgb(46, 46, 51),   // #2E2E33
+            btn_neutral_text: Color32::from_rgb(237, 237, 237), // #EDEDED
+            ribbon: Color32::from_rgb(229, 182, 58),            // #E5B63A
+            ribbon_soft_bg: Color32::from_rgba_unmultiplied(229, 182, 58, 28),
+            danger: Color32::from_rgb(229, 72, 77), // #E5484D
+            danger_soft_bg: Color32::from_rgb(184, 50, 55), // #B83237
+            success: Color32::from_rgb(76, 195, 138), // #4CC38A
+            warning: Color32::from_rgb(229, 169, 60), // #E5A93C
         }
     }
 
     pub fn light() -> Self {
         Self {
             is_dark: false,
-            bg_panel: Color32::from_rgb(246, 245, 242),
-            bg_sidebar: Color32::from_rgb(238, 237, 233),
-            bg_card: Color32::from_rgb(255, 255, 255),
-            bg_card_hover: Color32::from_rgb(240, 245, 252),
-            bg_card_selected: Color32::from_rgb(219, 234, 254),
-            bg_elevated: Color32::from_rgba_unmultiplied(253, 253, 254, 248),
-            bg_input: Color32::from_rgb(255, 255, 255),
-            border_subtle: Color32::from_rgb(208, 212, 220),
-            border_strong: Color32::from_rgb(168, 176, 190),
-            border_accent: Color32::from_rgb(0, 114, 206),
-            text_primary: Color32::from_rgb(26, 31, 40),
-            text_secondary: Color32::from_rgb(68, 76, 90),
-            text_muted: Color32::from_rgb(108, 116, 130),
+            bg_panel: Color32::from_rgb(247, 245, 240), // #F7F5F0
+            bg_sidebar: Color32::from_rgb(241, 239, 234), // #F1EFEA
+            bg_canvas_desk: Color32::from_rgb(232, 228, 220), // #E8E4DC
+            bg_card: Color32::from_rgb(253, 252, 250),  // #FDFCFA
+            bg_card_hover: Color32::from_rgb(243, 240, 233), // #F3F0E9
+            bg_raised: Color32::from_rgb(239, 236, 229), // #EFECE5
+            bg_card_selected: Color32::from_rgb(228, 238, 249), // #E4EEF9
+            bg_elevated: Color32::from_rgba_unmultiplied(253, 252, 250, 250),
+            bg_input: Color32::WHITE,
+            border_subtle: Color32::from_rgba_unmultiplied(28, 25, 23, 24),
+            border_strong: Color32::from_rgba_unmultiplied(28, 25, 23, 48),
+            border_accent: Color32::from_rgb(37, 84, 143), // #25548F
+            text_primary: Color32::from_rgb(28, 25, 23),   // #1C1917
+            text_secondary: Color32::from_rgb(87, 83, 78), // #57534E
+            text_muted: Color32::from_rgb(115, 109, 102),  // #736D66
             text_on_accent: Color32::WHITE,
-            accent: Color32::from_rgb(0, 114, 206),
-            accent_soft_bg: Color32::from_rgb(214, 232, 252),
-            accent_text: Color32::from_rgb(0, 92, 175),
-            btn_neutral_bg: Color32::from_rgb(225, 229, 236),
-            btn_neutral_hover: Color32::from_rgb(208, 216, 228),
-            btn_neutral_text: Color32::from_rgb(30, 36, 46),
-            danger: Color32::from_rgb(192, 42, 42),
-            danger_soft_bg: Color32::from_rgb(198, 52, 52),
-            success: Color32::from_rgb(21, 128, 61),
-            warning: Color32::from_rgb(180, 110, 10),
+            accent: Color32::from_rgb(37, 84, 143), // #25548F
+            accent_soft_bg: Color32::from_rgb(228, 238, 249), // #E4EEF9
+            accent_text: Color32::from_rgb(29, 68, 117), // #1D4475
+            primary_btn_bg: Color32::from_rgb(37, 84, 143), // #25548F
+            primary_btn_hover: Color32::from_rgb(29, 68, 117), // #1D4475
+            text_on_primary_btn: Color32::WHITE,
+            btn_neutral_bg: Color32::from_rgb(239, 236, 229), // #EFECE5
+            btn_neutral_hover: Color32::from_rgb(228, 224, 215), // #E4E0D7
+            btn_neutral_text: Color32::from_rgb(28, 25, 23),  // #1C1917
+            ribbon: Color32::from_rgb(154, 103, 0),           // #9A6700 (high contrast on light)
+            ribbon_soft_bg: Color32::from_rgba_unmultiplied(180, 123, 9, 26),
+            danger: Color32::from_rgb(220, 38, 38), // #DC2626
+            danger_soft_bg: Color32::from_rgb(200, 35, 35), // #C82323
+            success: Color32::from_rgb(22, 163, 74), // #16A34A
+            warning: Color32::from_rgb(180, 83, 9), // #B45309
         }
     }
 
     pub fn theme_toggle_label(mode: ThemeMode, lang: AppLanguage) -> &'static str {
-        match mode {
-            ThemeMode::Dark => lang.tr("🌙 Gelap", "🌙 Dark"),
-            ThemeMode::Light => lang.tr("☀ Terang", "☀ Light"),
-            ThemeMode::System => lang.tr("💻 Sistem", "💻 System"),
+        mode.label_tr(lang)
+    }
+
+    pub fn floating_shadow(&self) -> Shadow {
+        if self.is_dark {
+            Shadow::NONE
+        } else {
+            Shadow {
+                offset: [0, 4],
+                blur: 14,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(28, 25, 23, 18),
+            }
+        }
+    }
+
+    pub fn card_shadow(&self) -> Shadow {
+        if self.is_dark {
+            Shadow::NONE
+        } else {
+            Shadow {
+                offset: [0, 1],
+                blur: 3,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(28, 25, 23, 12),
+            }
         }
     }
 }
 
-pub fn setup_goodnotes_theme(ctx: &egui::Context, theme_mode: ThemeMode) {
-    match resolve_theme_mode(ctx, theme_mode) {
-        ThemeMode::Dark | ThemeMode::System => {
-            let p = UiPalette::dark();
-            let mut visuals = Visuals::dark();
-            visuals.panel_fill = p.bg_panel;
-            visuals.window_fill = Color32::from_rgb(45, 43, 44);
-            visuals.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
-            visuals.extreme_bg_color = p.bg_input;
-            visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(45, 43, 44);
-            visuals.widgets.noninteractive.bg_stroke =
-                Stroke::new(1.0_f32, Color32::from_rgb(60, 57, 57));
-            visuals.widgets.inactive.bg_fill = Color32::from_rgb(45, 43, 44);
-            visuals.widgets.inactive.bg_stroke =
-                Stroke::new(1.0_f32, Color32::from_rgb(60, 57, 57));
-            visuals.widgets.hovered.bg_fill = Color32::from_rgb(56, 53, 54);
-            visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, p.border_accent);
-            visuals.widgets.active.bg_fill = p.accent;
-            visuals.selection.bg_fill = p.accent_soft_bg;
-            visuals.selection.stroke = Stroke::new(1.5_f32, p.border_accent);
-            ctx.set_visuals(visuals);
-        }
-        ThemeMode::Light => {
-            let p = UiPalette::light();
-            let mut visuals = Visuals::light();
-            visuals.panel_fill = p.bg_panel;
-            visuals.window_fill = Color32::from_rgb(252, 251, 249);
-            visuals.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
-            visuals.extreme_bg_color = p.bg_input;
-            visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(236, 235, 231);
-            visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
-            visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-            visuals.widgets.inactive.bg_fill = p.btn_neutral_bg;
-            visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
-            visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-            visuals.widgets.hovered.bg_fill = p.btn_neutral_hover;
-            visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, p.accent);
-            visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-            visuals.widgets.active.bg_fill = p.accent;
-            visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-            visuals.selection.bg_fill = p.accent_soft_bg;
-            visuals.selection.stroke = Stroke::new(1.5_f32, p.accent);
-            ctx.set_visuals(visuals);
-        }
+pub fn setup_rustnotes_theme(ctx: &egui::Context, theme_mode: ThemeMode) {
+    let resolved = resolve_theme_mode(ctx, theme_mode);
+    let p = UiPalette::from_mode(resolved);
+    let mut visuals = if p.is_dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
+
+    visuals.panel_fill = p.bg_panel;
+    visuals.window_fill = p.bg_card;
+    visuals.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.window_corner_radius = CornerRadius::same(RADIUS_XL as u8);
+    visuals.window_shadow = p.floating_shadow();
+    visuals.menu_corner_radius = CornerRadius::same(RADIUS_LG as u8);
+    visuals.popup_shadow = p.floating_shadow();
+    visuals.extreme_bg_color = p.bg_input;
+    visuals.faint_bg_color = p.bg_raised;
+
+    let btn_radius = CornerRadius::same(RADIUS_MD as u8);
+    visuals.widgets.noninteractive.bg_fill = p.bg_card;
+    visuals.widgets.noninteractive.weak_bg_fill = p.bg_raised;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+    visuals.widgets.noninteractive.corner_radius = btn_radius;
+
+    visuals.widgets.inactive.bg_fill = p.btn_neutral_bg;
+    visuals.widgets.inactive.weak_bg_fill = p.btn_neutral_bg;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.btn_neutral_text);
+    visuals.widgets.inactive.corner_radius = btn_radius;
+
+    visuals.widgets.hovered.bg_fill = p.btn_neutral_hover;
+    visuals.widgets.hovered.weak_bg_fill = p.btn_neutral_hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border_strong);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+    visuals.widgets.hovered.corner_radius = btn_radius;
+
+    visuals.widgets.active.bg_fill = p.accent_soft_bg;
+    visuals.widgets.active.weak_bg_fill = p.accent_soft_bg;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.border_accent);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+    visuals.widgets.active.corner_radius = btn_radius;
+
+    visuals.widgets.open.bg_fill = p.bg_raised;
+    visuals.widgets.open.weak_bg_fill = p.bg_raised;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border_strong);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+    visuals.widgets.open.corner_radius = btn_radius;
+
+    visuals.selection.bg_fill = p.accent_soft_bg;
+    visuals.selection.stroke = Stroke::new(1.0_f32, p.border_accent);
+
+    let heading_family = ui_medium_family(ctx);
+
+    ctx.style_mut(|style| {
+        style.visuals = visuals;
+        style.spacing.item_spacing = Vec2::new(SPACE_SM, SPACE_SM);
+        style.spacing.button_padding = Vec2::new(SPACE_MD, SPACE_XS);
+        style.spacing.interact_size = Vec2::new(ROW_COMPACT, ROW_COMPACT);
+        style.spacing.menu_margin = Margin::same(SPACE_SM as i8);
+        style.spacing.window_margin = Margin::same(SPACE_XL as i8);
+        style.text_styles.insert(
+            TextStyle::Small,
+            FontId::new(TYPE_META, FontFamily::Proportional),
+        );
+        style.text_styles.insert(
+            TextStyle::Body,
+            FontId::new(TYPE_BODY, FontFamily::Proportional),
+        );
+        style.text_styles.insert(
+            TextStyle::Button,
+            FontId::new(TYPE_SECONDARY, FontFamily::Proportional),
+        );
+        style.text_styles.insert(
+            TextStyle::Heading,
+            FontId::new(TYPE_HEADING, heading_family),
+        );
+        style.text_styles.insert(
+            TextStyle::Monospace,
+            FontId::new(TYPE_META, FontFamily::Monospace),
+        );
+    });
+}
+
+/// Mengembalikan `FONT_FAMILY_UI_MEDIUM` jika sudah dimuat pada `ctx`, atau fallback aman ke `Proportional`.
+pub fn ui_medium_family(ctx: &egui::Context) -> FontFamily {
+    let target = FontFamily::Name(FONT_FAMILY_UI_MEDIUM.into());
+    if ctx.fonts(|f| f.families().contains(&target)) {
+        target
+    } else {
+        FontFamily::Proportional
     }
+}
+
+/// Frame terpadu untuk bilah mengambang, popover, dan kartu terangkat.
+pub fn floating_card_frame(palette: &UiPalette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.bg_elevated)
+        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+        .corner_radius(RADIUS_LG)
+        .shadow(palette.floating_shadow())
+        .inner_margin(Margin::same(SPACE_MD as i8))
+}
+
+/// Frame terpadu untuk dialog modal di seluruh aplikasi.
+pub fn modal_frame(palette: &UiPalette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.bg_card)
+        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+        .corner_radius(RADIUS_XL)
+        .shadow(palette.floating_shadow())
+        .inner_margin(Margin::same(SPACE_XL as i8))
+}
+
+/// Teks berbobot sedang/semibold (`FONT_FAMILY_UI_MEDIUM`) untuk judul & label penting.
+pub fn ui_medium(ctx: &egui::Context, text: impl Into<String>, size: f32) -> RichText {
+    let fam = ui_medium_family(ctx);
+    let rt = RichText::new(text).font(FontId::new(size, fam.clone()));
+    if fam == FontFamily::Proportional {
+        rt.strong()
+    } else {
+        rt
+    }
+}
+
+/// Teks monospace tabular untuk penghitung, dimensi, persentase zoom, dan keycap.
+pub fn ui_mono(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text).font(FontId::new(size, FontFamily::Monospace))
+}
+
+/// Menggambar keycap pintasan keyboard taktil dengan border hairline & teks monospace.
+pub fn paint_keycap(ui: &mut egui::Ui, palette: &UiPalette, key_text: &str) -> egui::Response {
+    egui::Frame::new()
+        .fill(palette.bg_input)
+        .stroke(Stroke::new(1.0_f32, palette.border_strong))
+        .corner_radius(RADIUS_SM)
+        .inner_margin(Margin::symmetric(SPACE_SM as i8, 3))
+        .show(ui, |ui| {
+            ui.label(ui_mono(key_text, TYPE_META).color(palette.text_primary));
+        })
+        .response
+}
+
+/// Tombol aksi primer (tinggi 32px, radius 8px, kontras terjamin di tema terang maupun gelap).
+pub fn primary_action_button(
+    ui: &mut egui::Ui,
+    palette: &UiPalette,
+    label: impl Into<String>,
+    min_width: f32,
+) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            ui_medium(ui.ctx(), label, TYPE_SECONDARY).color(palette.text_on_primary_btn),
+        )
+        .fill(palette.primary_btn_bg)
+        .stroke(Stroke::NONE)
+        .corner_radius(RADIUS_MD)
+        .min_size(Vec2::new(min_width, ROW_COMPACT)),
+    )
+}
+
+/// Tombol aksi sekunder netral (tinggi 32px, radius 8px, permukaan raised + hairline).
+pub fn secondary_action_button(
+    ui: &mut egui::Ui,
+    palette: &UiPalette,
+    label: impl Into<String>,
+    min_width: f32,
+) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .size(TYPE_SECONDARY)
+                .color(palette.btn_neutral_text),
+        )
+        .fill(palette.btn_neutral_bg)
+        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+        .corner_radius(RADIUS_MD)
+        .min_size(Vec2::new(min_width, ROW_COMPACT)),
+    )
+}
+
+/// Tombol aksi destruktif (tinggi 32px, radius 8px).
+pub fn danger_action_button(
+    ui: &mut egui::Ui,
+    palette: &UiPalette,
+    label: impl Into<String>,
+    min_width: f32,
+) -> egui::Response {
+    ui.add(
+        egui::Button::new(ui_medium(ui.ctx(), label, TYPE_SECONDARY).color(palette.text_on_accent))
+            .fill(palette.danger_soft_bg)
+            .stroke(Stroke::NONE)
+            .corner_radius(RADIUS_MD)
+            .min_size(Vec2::new(min_width, ROW_COMPACT)),
+    )
 }
 
 #[cfg(test)]

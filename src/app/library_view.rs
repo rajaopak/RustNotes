@@ -2680,7 +2680,7 @@ mod tests {
                             ..Default::default()
                         };
                         let _ = ctx.run(raw, |ctx| {
-                            crate::app::setup_goodnotes_theme(ctx, theme);
+                            crate::app::setup_rustnotes_theme(ctx, theme);
                             app.render_library_view(ctx);
                         });
                     }

@@ -50,8 +50,8 @@ impl eframe::App for RustNotesApp {
         }
         self.canvas_state.language = self.settings.language;
 
-        // Apply Goodnotes theme styling (Dark / Light / System OS Windows)
-        setup_goodnotes_theme(ctx, self.settings.theme_mode);
+        // Apply RustNotes theme styling (Dark / Light / System OS Windows)
+        setup_rustnotes_theme(ctx, self.settings.theme_mode);
 
         // Handle window close event to ensure any debounced dirty changes are flushed immediately
         if ctx.input(|i| i.viewport().close_requested()) {

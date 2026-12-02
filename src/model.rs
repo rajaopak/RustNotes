@@ -225,6 +225,7 @@ pub const FONT_FAMILY_SERIF: &str = "Serif";
 pub const FONT_FAMILY_SANS_BOLD: &str = "SansSerifBold";
 pub const FONT_FAMILY_SERIF_BOLD: &str = "SerifBold";
 pub const FONT_FAMILY_MONO_BOLD: &str = "MonospaceBold";
+pub const FONT_FAMILY_UI_MEDIUM: &str = "rustnotes_ui_medium";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum FontFamilyPreset {
@@ -298,12 +299,50 @@ impl FontFamilyPreset {
     }
 }
 
-/// Membangun dan men-cache definisi font aplikasi (Sans-Serif, Serif, Bold, dan Emoji Windows native).
+/// Membangun dan men-cache definisi font aplikasi (Sans-Serif, Serif, UI Medium, Monospace, dan Emoji fallback).
 pub fn build_app_font_definitions() -> egui::FontDefinitions {
     static CACHED_FONTS: OnceLock<egui::FontDefinitions> = OnceLock::new();
     CACHED_FONTS
         .get_or_init(|| {
             let mut fonts = egui::FontDefinitions::default();
+
+            let mut prepend_family_font =
+                |data_key: &str, candidates: &[&str], family: egui::FontFamily| {
+                    for path_str in candidates {
+                        let path = std::path::Path::new(path_str);
+                        if path.exists()
+                            && let Ok(bytes) = std::fs::read(path)
+                        {
+                            fonts.font_data.insert(
+                                data_key.to_owned(),
+                                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                            );
+                            if let Some(list) = fonts.families.get_mut(&family) {
+                                list.insert(0, data_key.to_owned());
+                            }
+                            return true;
+                        }
+                    }
+                    false
+                };
+
+            prepend_family_font(
+                "rustnotes_ui_sans",
+                &[
+                    "C:\\Windows\\Fonts\\SegUIVar.ttf",
+                    "C:\\Windows\\Fonts\\segoeui.ttf",
+                ],
+                egui::FontFamily::Proportional,
+            );
+            prepend_family_font(
+                "rustnotes_ui_mono",
+                &[
+                    "C:\\Windows\\Fonts\\CascadiaMono.ttf",
+                    "C:\\Windows\\Fonts\\consola.ttf",
+                ],
+                egui::FontFamily::Monospace,
+            );
+
             let base_prop = fonts
                 .families
                 .get(&egui::FontFamily::Proportional)
@@ -367,6 +406,15 @@ pub fn build_app_font_definitions() -> egui::FontDefinitions {
                 FONT_FAMILY_SERIF,
                 &base_prop,
             );
+            let has_ui_medium = register_font(
+                "rustnotes_ui_medium_font",
+                &[
+                    "C:\\Windows\\Fonts\\seguisb.ttf",
+                    "C:\\Windows\\Fonts\\segoeuib.ttf",
+                ],
+                FONT_FAMILY_UI_MEDIUM,
+                &base_prop,
+            );
             register_font(
                 "rustnotes_sans_bold",
                 &[
@@ -381,7 +429,7 @@ pub fn build_app_font_definitions() -> egui::FontDefinitions {
                 f.extend(base_prop.iter().cloned());
                 f
             } else {
-                base_prop
+                base_prop.clone()
             };
             register_font(
                 "rustnotes_serif_bold",
@@ -398,6 +446,16 @@ pub fn build_app_font_definitions() -> egui::FontDefinitions {
                 FONT_FAMILY_MONO_BOLD,
                 &base_mono,
             );
+            if !has_ui_medium {
+                let mut fallback_list = base_prop;
+                if let Some(ek) = &emoji_key {
+                    fallback_list.push(ek.clone());
+                }
+                fonts.families.insert(
+                    egui::FontFamily::Name(FONT_FAMILY_UI_MEDIUM.into()),
+                    fallback_list,
+                );
+            }
 
             fonts
         })
@@ -1417,12 +1475,12 @@ impl ThemeMode {
 
     pub fn label_tr(self, lang: AppLanguage) -> &'static str {
         match (self, lang) {
-            (ThemeMode::Dark, AppLanguage::Indonesian) => "🌙 Gelap",
-            (ThemeMode::Dark, AppLanguage::English) => "🌙 Dark",
-            (ThemeMode::Light, AppLanguage::Indonesian) => "☀ Terang",
-            (ThemeMode::Light, AppLanguage::English) => "☀ Light",
-            (ThemeMode::System, AppLanguage::Indonesian) => "💻 Sistem",
-            (ThemeMode::System, AppLanguage::English) => "💻 System",
+            (ThemeMode::Dark, AppLanguage::Indonesian) => "Gelap",
+            (ThemeMode::Dark, AppLanguage::English) => "Dark",
+            (ThemeMode::Light, AppLanguage::Indonesian) => "Terang",
+            (ThemeMode::Light, AppLanguage::English) => "Light",
+            (ThemeMode::System, AppLanguage::Indonesian) => "Sistem",
+            (ThemeMode::System, AppLanguage::English) => "System",
         }
     }
 }
@@ -1452,8 +1510,8 @@ impl AppLanguage {
 
     pub fn badge(self) -> &'static str {
         match self {
-            AppLanguage::Indonesian => "🌐 ID",
-            AppLanguage::English => "🌐 EN",
+            AppLanguage::Indonesian => "ID",
+            AppLanguage::English => "EN",
         }
     }
 }
