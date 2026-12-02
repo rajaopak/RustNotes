@@ -1,10 +1,11 @@
 use super::super::icons::{self, Icon};
 use super::super::state::RustNotesApp;
 use super::super::theme::{
-    self, RADIUS_SM, SPACE_SM, SPACE_XS, TYPE_META, TYPE_SECONDARY, UiPalette,
+    self, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_COMPACT, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_META,
+    TYPE_SECONDARY, UiPalette,
 };
-use super::super::types::ShortcutModalTab;
-use crate::model::ShortcutAction;
+use super::super::types::{NAVBAR_ACCENT_PRESETS, ShortcutModalTab};
+use crate::model::{AppLanguage, ShortcutAction, ThemeMode, default_editor_navbar_accent_color};
 use crate::storage::{app_storage_dir, save_settings_to_dir};
 use eframe::egui::{
     self, Align, Color32, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
@@ -51,7 +52,7 @@ impl RustNotesApp {
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .frame(theme::modal_frame(&palette))
         .show(ctx, |ui| {
-            ui.set_width(536.0);
+            ui.set_width(588.0);
             ui.spacing_mut().item_spacing.y = SPACE_SM;
 
             // Tab Switcher
@@ -61,9 +62,9 @@ impl RustNotesApp {
                     ui,
                     &palette,
                     Icon::Keyboard,
-                    lang.tr("Pintasan Keyboard", "Shortcuts"),
+                    lang.tr("Pintasan", "Shortcuts"),
                     self.shortcut_modal_tab == ShortcutModalTab::Customize,
-                    156.0,
+                    136.0,
                 )
                 .clicked()
                 {
@@ -75,7 +76,7 @@ impl RustNotesApp {
                     Icon::Info,
                     lang.tr("Panduan Kanvas", "Canvas Guide"),
                     self.shortcut_modal_tab == ShortcutModalTab::CheatSheet,
-                    148.0,
+                    146.0,
                 )
                 .clicked()
                 {
@@ -87,11 +88,23 @@ impl RustNotesApp {
                     Icon::Pen,
                     lang.tr("Pena & Stylus", "Pen & Stylus"),
                     self.shortcut_modal_tab == ShortcutModalTab::Inking,
-                    148.0,
+                    142.0,
                 )
                 .clicked()
                 {
                     self.shortcut_modal_tab = ShortcutModalTab::Inking;
+                }
+                if icons::icon_text_button(
+                    ui,
+                    &palette,
+                    Icon::Palette,
+                    lang.tr("Tampilan", "Appearance"),
+                    self.shortcut_modal_tab == ShortcutModalTab::Appearance,
+                    136.0,
+                )
+                .clicked()
+                {
+                    self.shortcut_modal_tab = ShortcutModalTab::Appearance;
                 }
             });
             ui.separator();
@@ -718,6 +731,338 @@ impl RustNotesApp {
                         });
                     });
                 }
+                ShortcutModalTab::Appearance => {
+                    ui.label(
+                        RichText::new(lang.tr(
+                            "Atur tema aplikasi, bahasa, dan warna aksen khusus untuk navbar editor",
+                            "Configure app theme, language, and custom editor navbar accent color",
+                        ))
+                        .size(TYPE_META)
+                        .color(palette.text_muted),
+                    );
+
+                    let mut appearance_changed = false;
+
+                    ui.group(|ui| {
+                        ui.label(
+                            theme::ui_medium(
+                                ctx,
+                                lang.tr("Tema & Bahasa", "Theme & Language"),
+                                TYPE_SECONDARY,
+                            )
+                            .color(palette.text_primary),
+                        );
+                        ui.add_space(SPACE_XS);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
+                            ui.label(
+                                RichText::new(lang.tr("Tema:", "Theme:"))
+                                    .size(TYPE_SECONDARY)
+                                    .color(palette.text_secondary),
+                            );
+                            for (mode, icon) in [
+                                (ThemeMode::Dark, Icon::Moon),
+                                (ThemeMode::Light, Icon::Sun),
+                                (ThemeMode::System, Icon::Monitor),
+                            ] {
+                                let is_sel = self.settings.theme_mode == mode;
+                                if icons::icon_text_button(
+                                    ui,
+                                    &palette,
+                                    icon,
+                                    mode.label_tr(lang),
+                                    is_sel,
+                                    96.0,
+                                )
+                                .clicked()
+                                {
+                                    self.settings.theme_mode = mode;
+                                    appearance_changed = true;
+                                }
+                            }
+                        });
+                        ui.add_space(SPACE_XS);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
+                            ui.label(
+                                RichText::new(lang.tr("Bahasa:", "Language:"))
+                                    .size(TYPE_SECONDARY)
+                                    .color(palette.text_secondary),
+                            );
+                            for target_lang in [AppLanguage::Indonesian, AppLanguage::English] {
+                                let is_sel = self.settings.language == target_lang;
+                                let label = match target_lang {
+                                    AppLanguage::Indonesian => "Indonesia",
+                                    AppLanguage::English => "English",
+                                };
+                                if icons::icon_text_button(
+                                    ui,
+                                    &palette,
+                                    Icon::Globe,
+                                    label,
+                                    is_sel,
+                                    110.0,
+                                )
+                                .clicked()
+                                {
+                                    self.settings.language = target_lang;
+                                    appearance_changed = true;
+                                }
+                            }
+                        });
+                    });
+
+                    ui.group(|ui| {
+                        ui.label(
+                            theme::ui_medium(
+                                ctx,
+                                lang.tr("Aksen Navbar Editor", "Editor Navbar Accent"),
+                                TYPE_SECONDARY,
+                            )
+                            .color(palette.text_primary),
+                        );
+                        ui.add_space(SPACE_XS);
+
+                        if ui
+                            .checkbox(
+                                &mut self.settings.editor_navbar_accent_enabled,
+                                lang.tr(
+                                    "Gunakan warna aksen khusus pada navbar editor",
+                                    "Use custom accent color on editor navbar",
+                                ),
+                            )
+                            .changed()
+                        {
+                            appearance_changed = true;
+                        }
+                        ui.label(
+                            RichText::new(lang.tr(
+                                "Jika dimatikan, navbar editor akan mengikuti permukaan netral Dark atau Light mode aktif",
+                                "When turned off, the editor navbar follows the active Dark or Light theme surface",
+                            ))
+                            .size(TYPE_META)
+                            .color(palette.text_muted),
+                        );
+
+                        if self.settings.editor_navbar_accent_enabled {
+                            ui.add_space(SPACE_SM);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                ui.label(
+                                    RichText::new(lang.tr("Preset:", "Presets:"))
+                                        .size(TYPE_SECONDARY)
+                                        .color(palette.text_secondary),
+                                );
+                                let cur_col = self.settings.editor_navbar_accent_color.to_color32();
+                                for (name_id, name_en, swatch) in NAVBAR_ACCENT_PRESETS {
+                                    let is_sel = cur_col == swatch;
+                                    let (r, resp) = ui.allocate_exact_size(
+                                        Vec2::new(26.0, 26.0),
+                                        Sense::click(),
+                                    );
+                                    let border = if is_sel {
+                                        Stroke::new(2.0_f32, palette.border_accent)
+                                    } else if resp.hovered() {
+                                        Stroke::new(1.5_f32, palette.border_strong)
+                                    } else {
+                                        Stroke::new(1.0_f32, palette.border_subtle)
+                                    };
+                                    ui.painter().rect(
+                                        r,
+                                        RADIUS_SM,
+                                        swatch,
+                                        border,
+                                        StrokeKind::Outside,
+                                    );
+                                    if is_sel {
+                                        icons::paint_icon(
+                                            ui.painter(),
+                                            r.center(),
+                                            13.0,
+                                            Color32::WHITE,
+                                            Icon::Check,
+                                        );
+                                    }
+                                    if resp.on_hover_text(lang.tr(name_id, name_en)).clicked() {
+                                        self.settings.editor_navbar_accent_color = swatch.into();
+                                        appearance_changed = true;
+                                    }
+                                }
+                            });
+
+                            ui.add_space(SPACE_XS);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_SM;
+                                ui.label(
+                                    RichText::new(lang.tr("Warna Kustom:", "Custom Color:"))
+                                        .size(TYPE_SECONDARY)
+                                        .color(palette.text_secondary),
+                                );
+                                let mut edit_col =
+                                    self.settings.editor_navbar_accent_color.to_color32();
+                                if ui.color_edit_button_srgba(&mut edit_col).changed() {
+                                    self.settings.editor_navbar_accent_color = Color32::from_rgb(
+                                        edit_col.r(),
+                                        edit_col.g(),
+                                        edit_col.b(),
+                                    )
+                                    .into();
+                                    appearance_changed = true;
+                                }
+                                let c = &self.settings.editor_navbar_accent_color;
+                                ui.label(
+                                    theme::ui_mono(
+                                        format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b),
+                                        TYPE_META,
+                                    )
+                                    .color(palette.text_muted),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if icons::icon_text_button(
+                                        ui,
+                                        &palette,
+                                        Icon::RefreshCw,
+                                        lang.tr("Navy Bawaan", "Reset to Navy"),
+                                        false,
+                                        124.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        self.settings.editor_navbar_accent_color =
+                                            default_editor_navbar_accent_color();
+                                        appearance_changed = true;
+                                    }
+                                });
+                            });
+                        }
+
+                        ui.add_space(SPACE_SM);
+                        ui.label(
+                            RichText::new(lang.tr("Pratinjau Navbar Editor", "Editor Navbar Preview"))
+                                .size(TYPE_META)
+                                .color(palette.text_muted),
+                        );
+                        let preview_pal = UiPalette::for_editor_navbar(
+                            &palette,
+                            self.settings.editor_navbar_accent_enabled,
+                            self.settings.editor_navbar_accent_color.to_color32(),
+                        );
+                        let (prev_rect, _) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 44.0),
+                            Sense::hover(),
+                        );
+                        let p = ui.painter_at(prev_rect);
+                        p.rect(
+                            prev_rect,
+                            RADIUS_LG,
+                            preview_pal.bg_elevated,
+                            Stroke::new(1.0_f32, preview_pal.border_subtle),
+                            StrokeKind::Inside,
+                        );
+                        let cy = prev_rect.center().y;
+                        let back_rect = Rect::from_center_size(
+                            Pos2::new(prev_rect.left() + 24.0, cy),
+                            Vec2::splat(ROW_COMPACT - 4.0),
+                        );
+                        p.rect(
+                            back_rect,
+                            RADIUS_MD,
+                            preview_pal.btn_neutral_bg,
+                            Stroke::new(1.0_f32, preview_pal.border_subtle),
+                            StrokeKind::Inside,
+                        );
+                        icons::paint_icon(
+                            &p,
+                            back_rect.center(),
+                            14.0,
+                            preview_pal.text_secondary,
+                            Icon::ArrowLeft,
+                        );
+                        p.text(
+                            Pos2::new(back_rect.right() + SPACE_MD, cy),
+                            egui::Align2::LEFT_CENTER,
+                            "RustNotes",
+                            egui::FontId::new(TYPE_SECONDARY, theme::ui_medium_family(ctx)),
+                            preview_pal.text_primary,
+                        );
+                        let pen_rect = Rect::from_center_size(
+                            Pos2::new(prev_rect.center().x - 16.0, cy),
+                            Vec2::splat(ROW_COMPACT - 4.0),
+                        );
+                        p.rect(
+                            pen_rect,
+                            RADIUS_MD,
+                            preview_pal.accent_soft_bg,
+                            Stroke::new(1.0_f32, preview_pal.border_accent),
+                            StrokeKind::Inside,
+                        );
+                        icons::paint_icon(
+                            &p,
+                            pen_rect.center(),
+                            14.0,
+                            preview_pal.accent_text,
+                            Icon::Pen,
+                        );
+                        let hl_rect = Rect::from_center_size(
+                            Pos2::new(prev_rect.center().x + 18.0, cy),
+                            Vec2::splat(ROW_COMPACT - 4.0),
+                        );
+                        p.rect(
+                            hl_rect,
+                            RADIUS_MD,
+                            preview_pal.btn_neutral_bg,
+                            Stroke::new(1.0_f32, preview_pal.border_subtle),
+                            StrokeKind::Inside,
+                        );
+                        icons::paint_icon(
+                            &p,
+                            hl_rect.center(),
+                            14.0,
+                            preview_pal.text_secondary,
+                            Icon::Highlighter,
+                        );
+                        let bm_rect = Rect::from_center_size(
+                            Pos2::new(prev_rect.right() - 24.0, cy),
+                            Vec2::splat(ROW_COMPACT - 4.0),
+                        );
+                        p.rect(
+                            bm_rect,
+                            RADIUS_MD,
+                            preview_pal.ribbon_soft_bg,
+                            Stroke::new(1.0_f32, preview_pal.ribbon),
+                            StrokeKind::Inside,
+                        );
+                        icons::paint_icon(
+                            &p,
+                            bm_rect.center(),
+                            14.0,
+                            preview_pal.ribbon,
+                            Icon::BookmarkRibbonFilled,
+                        );
+                    });
+
+                    if appearance_changed {
+                        self.persist_settings();
+                    }
+
+                    ui.add_space(SPACE_XS);
+                    ui.separator();
+                    ui.add_space(SPACE_XS);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::primary_action_button(
+                                ui,
+                                &palette,
+                                lang.tr("Tutup (Esc)", "Close (Esc)"),
+                                104.0,
+                            )
+                            .clicked()
+                            {
+                                self.show_shortcut_modal = false;
+                            }
+                        });
+                    });
+                }
             }
         });
     }
@@ -829,6 +1174,9 @@ mod tests {
         app.settings.zoom_window_scale = 3.0;
         app.settings.language = AppLanguage::English;
         app.settings.auto_shape_enabled = false;
+        app.settings.editor_navbar_accent_enabled = false;
+        let custom_navbar_color = ColorData::from(Color32::from_rgb(31, 74, 62));
+        app.settings.editor_navbar_accent_color = custom_navbar_color.clone();
         let custom_binding = KeyBinding {
             key: "K".to_string(),
             ctrl: true,
@@ -892,6 +1240,8 @@ mod tests {
         assert_eq!(app.settings.zoom_window_scale, 3.0);
         assert_eq!(app.settings.language, AppLanguage::English);
         assert!(!app.settings.auto_shape_enabled);
+        assert!(!app.settings.editor_navbar_accent_enabled);
+        assert_eq!(app.settings.editor_navbar_accent_color, custom_navbar_color);
         assert_eq!(
             app.settings.shortcuts.get(ShortcutAction::ToolPen),
             custom_binding
@@ -1034,5 +1384,59 @@ mod tests {
             app_idle.render_shortcut_modal(ctx);
         });
         assert!(!app_idle.show_shortcut_modal);
+    }
+
+    #[test]
+    fn test_appearance_tab_renders_and_persists_navbar_accent_settings() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let forest_green = ColorData {
+            r: 31,
+            g: 74,
+            b: 62,
+            a: 255,
+        };
+        let mut app = RustNotesApp {
+            show_shortcut_modal: true,
+            shortcut_modal_tab: ShortcutModalTab::Appearance,
+            ..Default::default()
+        };
+        app.settings.editor_navbar_accent_enabled = true;
+        app.settings.editor_navbar_accent_color = forest_green.clone();
+
+        for (theme_mode, lang) in [
+            (ThemeMode::Dark, AppLanguage::Indonesian),
+            (ThemeMode::Light, AppLanguage::English),
+        ] {
+            app.settings.theme_mode = theme_mode;
+            app.settings.language = lang;
+            let ctx = egui::Context::default();
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1024.0, 768.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.render_shortcut_modal(ctx);
+                },
+            );
+            assert!(
+                !out.shapes.is_empty(),
+                "Appearance tab should render cleanly in {theme_mode:?}/{lang:?}"
+            );
+        }
+
+        assert!(app.persist_settings_to_dir(dir.path()));
+        let reloaded = load_settings_from_dir(dir.path());
+        assert!(reloaded.editor_navbar_accent_enabled);
+        assert_eq!(reloaded.editor_navbar_accent_color, forest_green);
+
+        app.settings.editor_navbar_accent_enabled = false;
+        assert!(app.persist_settings_to_dir(dir.path()));
+        let reloaded_off = load_settings_from_dir(dir.path());
+        assert!(!reloaded_off.editor_navbar_accent_enabled);
+        assert_eq!(reloaded_off.editor_navbar_accent_color, forest_green);
     }
 }

@@ -151,6 +151,7 @@ pub enum ShortcutModalTab {
     Customize,
     CheatSheet,
     Inking,
+    Appearance,
 }
 
 pub const COVER_PALETTE: [Color32; 8] = [

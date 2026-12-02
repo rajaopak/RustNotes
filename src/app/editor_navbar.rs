@@ -4,7 +4,7 @@ use super::theme::{
     self, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_COMPACT, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
     TYPE_META, TYPE_SECONDARY, UiPalette,
 };
-use super::types::ViewMode;
+use super::types::{ShortcutModalTab, ViewMode};
 use crate::canvas::{
     ActiveTool, EraserMode, hsv_to_rgb, rainbow_laser_color, tessellate_laser_neon_beam,
 };
@@ -66,7 +66,12 @@ impl RustNotesApp {
         }
         let notebook_id = nb.id.clone();
         let lang = self.settings.language;
-        let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
+        let base_palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
+        let palette = UiPalette::for_editor_navbar(
+            &base_palette,
+            self.settings.editor_navbar_accent_enabled,
+            self.settings.editor_navbar_accent_color.to_color32(),
+        );
 
         let mut return_to_library = false;
         let tools_width = (13.0_f32 * 30.0) + (13.0_f32 * SPACE_XS) + 84.0;
@@ -74,7 +79,7 @@ impl RustNotesApp {
         egui::TopBottomPanel::top("editor_navbar")
             .frame(
                 egui::Frame::NONE
-                    .fill(palette.bg_canvas_desk)
+                    .fill(base_palette.bg_canvas_desk)
                     .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8)),
             )
             .show(ctx, |ui| {
@@ -82,7 +87,7 @@ impl RustNotesApp {
                     .fill(palette.bg_elevated)
                     .stroke(Stroke::new(1.0_f32, palette.border_subtle))
                     .corner_radius(RADIUS_LG)
-                    .shadow(palette.floating_shadow())
+                    .shadow(base_palette.floating_shadow())
                     .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_XS as i8));
 
                 floating_frame.show(ui, |ui| {
@@ -379,7 +384,7 @@ impl RustNotesApp {
                                     ui.spacing_mut().item_spacing.y = SPACE_XS;
                                     if icons::icon_text_button(
                                         ui,
-                                        &palette,
+                                        &base_palette,
                                         Icon::FileText,
                                         lang.tr("Ekspor Buku ke PDF", "Export Notebook to PDF"),
                                         false,
@@ -423,7 +428,7 @@ impl RustNotesApp {
                                     }
                                     if icons::icon_text_button(
                                         ui,
-                                        &palette,
+                                        &base_palette,
                                         Icon::Image,
                                         lang.tr("Ekspor Halaman ke PNG", "Export Page to PNG"),
                                         false,
@@ -468,7 +473,7 @@ impl RustNotesApp {
                                     }
                                     if icons::icon_text_button(
                                         ui,
-                                        &palette,
+                                        &base_palette,
                                         Icon::Shapes,
                                         lang.tr(
                                             "Ekspor Halaman ke SVG (Vektor)",
@@ -595,7 +600,7 @@ impl RustNotesApp {
                                         .layout(Layout::left_to_right(Align::Center)),
                                 );
                                 center_ui.spacing_mut().item_spacing.x = SPACE_XS;
-                                self.render_editor_tools_strip(&mut center_ui, nb_idx);
+                                self.render_editor_tools_strip(&mut center_ui, nb_idx, &palette);
                             }
                         });
                     });
@@ -609,7 +614,7 @@ impl RustNotesApp {
                             ui.horizontal_wrapped(|ui| {
                                 ui.add_space(start_x);
                                 ui.spacing_mut().item_spacing.x = SPACE_XS;
-                                self.render_editor_tools_strip(ui, nb_idx);
+                                self.render_editor_tools_strip(ui, nb_idx, &palette);
                             });
                         });
                     }
@@ -1795,6 +1800,58 @@ impl RustNotesApp {
                 ui.horizontal(|ui| {
                     ui.set_height(ROW_COMPACT);
                     ui.label(
+                        RichText::new(lang.tr("Aksen Navbar", "Navbar Accent"))
+                            .size(TYPE_SECONDARY)
+                            .color(palette.text_primary),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_XS;
+                        if ui
+                            .checkbox(&mut self.settings.editor_navbar_accent_enabled, "")
+                            .on_hover_text(lang.tr(
+                                "Aktifkan atau matikan warna aksen khusus navbar editor",
+                                "Toggle custom editor navbar accent color",
+                            ))
+                            .changed()
+                        {
+                            self.persist_settings();
+                        }
+                        let (sw_rect, sw_resp) =
+                            ui.allocate_exact_size(Vec2::new(22.0, 22.0), Sense::click());
+                        let sw_fill = if self.settings.editor_navbar_accent_enabled {
+                            self.settings.editor_navbar_accent_color.to_color32()
+                        } else {
+                            palette.btn_neutral_bg
+                        };
+                        let sw_border = if sw_resp.hovered() {
+                            Stroke::new(1.5_f32, palette.border_accent)
+                        } else {
+                            Stroke::new(1.0_f32, palette.border_strong)
+                        };
+                        ui.painter().rect(
+                            sw_rect,
+                            RADIUS_SM,
+                            sw_fill,
+                            sw_border,
+                            StrokeKind::Inside,
+                        );
+                        if sw_resp
+                            .on_hover_text(lang.tr(
+                                "Atur warna aksen navbar editor",
+                                "Customize editor navbar accent color",
+                            ))
+                            .clicked()
+                        {
+                            self.show_more_menu_popup = false;
+                            self.shortcut_modal_tab = ShortcutModalTab::Appearance;
+                            self.show_shortcut_modal = true;
+                        }
+                    });
+                });
+
+                ui.horizontal(|ui| {
+                    ui.set_height(ROW_COMPACT);
+                    ui.label(
                         RichText::new(lang.tr("Bahasa", "Language"))
                             .size(TYPE_SECONDARY)
                             .color(palette.text_primary),
@@ -1926,9 +1983,14 @@ impl RustNotesApp {
         }
     }
 
-    fn render_editor_tools_strip(&mut self, ui: &mut egui::Ui, nb_idx: usize) {
+    fn render_editor_tools_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        nb_idx: usize,
+        navbar_palette: &UiPalette,
+    ) {
         let lang = self.settings.language;
-        let palette = UiPalette::from_ctx(ui.ctx(), self.settings.theme_mode);
+        let palette = *navbar_palette;
         let active_shape_kind = match self.canvas_state.current_tool {
             ActiveTool::Shape(k) => k,
             _ => ShapeKind::Rectangle,
