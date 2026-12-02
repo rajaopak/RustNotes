@@ -4,6 +4,7 @@ pub mod editor_navbar;
 pub mod editor_sidebar;
 pub mod editor_view;
 pub mod floating_tool_bar;
+pub mod icons;
 pub mod library_layout;
 pub mod library_modals;
 pub mod library_view;
@@ -14,13 +15,14 @@ pub mod theme;
 pub mod types;
 
 pub use cover::*;
+pub use icons::*;
 pub use shortcuts::*;
 pub use state::*;
 pub use theme::*;
 pub use types::*;
 
 use crate::storage::{LoadStatus, app_storage_dir, save_notebook_to_dir};
-use eframe::egui::{self, Align, Layout, RichText};
+use eframe::egui::{self, Align, Layout, Margin, RichText, Stroke, Vec2};
 use std::time::Instant;
 
 impl eframe::App for RustNotesApp {
@@ -86,10 +88,16 @@ impl eframe::App for RustNotesApp {
                         }
                         Err(e) => {
                             eprintln!("[Storage] Debounced save failed for {nb_id}: {e}");
-                            self.toast_message = Some(format!(
-                                "⚠ Gagal menyimpan notebook '{}'. Akan dicoba lagi.",
-                                nb.title
-                            ));
+                            let title = nb.title.clone();
+                            let msg = self
+                                .settings
+                                .language
+                                .tr(
+                                    &format!("Gagal menyimpan '{title}', akan dicoba ulang"),
+                                    &format!("Failed to save '{title}', retrying"),
+                                )
+                                .to_string();
+                            self.set_toast_error(msg);
                             // Backoff retry by 5 seconds
                             self.last_modified
                                 .insert(nb_id.clone(), now + std::time::Duration::from_secs(5));
@@ -116,21 +124,54 @@ impl eframe::App for RustNotesApp {
         let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
         let mut dismiss_toast = false;
         if let Some(msg) = &self.toast_message {
+            let effective_kind = if self.is_read_only
+                || matches!(self.load_status, LoadStatus::CorruptedQuarantined { .. })
+                || matches!(self.toast_kind, ToastKind::Error)
+                || msg.contains('⚠')
+            {
+                ToastKind::Error
+            } else {
+                self.toast_kind
+            };
+            let (icon, accent_color) = match effective_kind {
+                ToastKind::Success => (Icon::CheckCircle, palette.success),
+                ToastKind::Warning => (Icon::Warning, palette.warning),
+                ToastKind::Error => (Icon::XCircle, palette.danger),
+                ToastKind::Info => (Icon::Info, palette.accent_text),
+            };
+            let banner_frame = egui::Frame::new()
+                .fill(palette.bg_elevated)
+                .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                .inner_margin(Margin::symmetric(SPACE_LG as i8, SPACE_XS as i8));
             egui::TopBottomPanel::bottom("status_banner")
-                .exact_height(34.0)
+                .frame(banner_frame)
+                .exact_height(ROW_DEFAULT)
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        let is_err = self.is_read_only
-                            || matches!(self.load_status, LoadStatus::CorruptedQuarantined { .. })
-                            || msg.contains('⚠');
-                        let text_color = if is_err {
-                            palette.danger
-                        } else {
-                            palette.success
-                        };
-                        ui.label(RichText::new(msg).color(text_color).strong().size(12.0));
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                        paint_icon(ui.painter(), icon_rect.center(), 15.0, accent_color, icon);
+                        ui.add_space(SPACE_XS);
+                        let clean_msg = msg.trim_start_matches([
+                            '✅', '⚠', '❌', '💾', '📋', '✂', '📄', '🗑', '🔒', '🔓', '🧲', '📁',
+                            '⭐', '🔍', '\u{fe0f}', ' ',
+                        ]);
+                        ui.label(
+                            RichText::new(clean_msg)
+                                .color(palette.text_primary)
+                                .size(TYPE_SECONDARY),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("✕").clicked() {
+                            if icon_button(
+                                ui,
+                                &palette,
+                                Icon::Close,
+                                false,
+                                Vec2::splat(24.0),
+                                12.0,
+                            )
+                            .clicked()
+                            {
                                 dismiss_toast = true;
                             }
                         });
@@ -138,7 +179,7 @@ impl eframe::App for RustNotesApp {
                 });
         }
         if dismiss_toast {
-            self.toast_message = None;
+            self.clear_toast();
         }
 
         self.canvas_state.active_notebook_id = self.active_notebook_id.clone();
@@ -166,15 +207,15 @@ impl eframe::App for RustNotesApp {
                     && let Ok(bytes) = std::fs::read(path)
                 {
                     self.insert_image_to_page(idx, self.current_page_index, &bytes, &ext, None);
-                    self.toast_message = Some(
-                        self.settings
-                            .language
-                            .tr(
-                                "✅ Gambar berhasil disisipkan via Drag & Drop.",
-                                "✅ Image inserted via Drag & Drop.",
-                            )
-                            .to_string(),
-                    );
+                    let msg = self
+                        .settings
+                        .language
+                        .tr(
+                            "Gambar disisipkan melalui Drag & Drop",
+                            "Image inserted via Drag & Drop",
+                        )
+                        .to_string();
+                    self.set_toast_success(msg);
                 }
             }
         }

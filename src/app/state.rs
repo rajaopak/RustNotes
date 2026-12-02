@@ -1,6 +1,6 @@
 use super::types::{
     AddPagePosition, COVER_PALETTE, LibraryDragPayload, LibraryFilter, LibrarySortBy,
-    LibraryViewStyle, NavView, ShortcutModalTab, SidebarTab, ViewMode,
+    LibraryViewStyle, NavView, ShortcutModalTab, SidebarTab, ToastKind, ViewMode,
     get_windows_clipboard_sequence,
 };
 use crate::canvas::CanvasState;
@@ -25,6 +25,7 @@ pub struct RustNotesApp {
     pub(crate) load_status: LoadStatus,
     pub(crate) is_read_only: bool,
     pub(crate) toast_message: Option<String>,
+    pub(crate) toast_kind: ToastKind,
     pub(crate) unloaded_notebook_metas: Vec<crate::model::NotebookMeta>,
 
     // Library UI state
@@ -188,23 +189,26 @@ impl RustNotesApp {
             _ => LoadStatus::LoadedDirect,
         };
 
-        let (is_read_only, toast) = if !load_errors.is_empty() {
+        let (is_read_only, toast, toast_kind) = if !load_errors.is_empty() {
             (
                 false,
                 Some(format!(
-                    "Peringatan: {} notebook gagal dimuat (metadata dipertahankan).",
+                    "Peringatan: {} notebook gagal dimuat (metadata dipertahankan)",
                     load_errors.len()
                 )),
+                ToastKind::Warning,
             )
         } else {
             match index_res.status {
                 crate::storage::LoadIndexStatus::MigratedFromLegacy => (
                     false,
-                    Some("Data berhasil dimigrasikan ke format baru per-notebook.".to_string()),
+                    Some("Data berhasil dimigrasikan ke format per-notebook".to_string()),
+                    ToastKind::Success,
                 ),
                 crate::storage::LoadIndexStatus::RecoveredFromPrevious => (
                     false,
-                    Some("Index library dipulihkan dari cadangan.".to_string()),
+                    Some("Indeks pustaka dipulihkan dari cadangan".to_string()),
+                    ToastKind::Warning,
                 ),
                 _ => {
                     let legacy_res = {
@@ -223,7 +227,8 @@ impl RustNotesApp {
                                 library = lr.library;
                                 (
                                     false,
-                                    Some("Data dipulihkan dari cadangan otomatis.".to_string()),
+                                    Some("Data dipulihkan dari cadangan otomatis".to_string()),
+                                    ToastKind::Warning,
                                 )
                             }
                             LoadStatus::CorruptedQuarantined { path } => {
@@ -231,9 +236,10 @@ impl RustNotesApp {
                                 (
                                     false,
                                     Some(format!(
-                                        "Berkas library rusak dikarantina ke: {}",
+                                        "Berkas pustaka rusak dikarantina ke {}",
                                         path.display()
                                     )),
+                                    ToastKind::Error,
                                 )
                             }
                             LoadStatus::NewerVersionReadOnly { version } => {
@@ -241,16 +247,17 @@ impl RustNotesApp {
                                 (
                                     true,
                                     Some(format!(
-                                        "Mode Baca-Saja: Berkas versi {} lebih baru dari aplikasi (v{}).",
+                                        "Mode Baca-Saja: berkas versi {} lebih baru dari aplikasi (v{})",
                                         version,
                                         crate::model::CURRENT_SCHEMA_VERSION
                                     )),
+                                    ToastKind::Warning,
                                 )
                             }
-                            _ => (false, None),
+                            _ => (false, None, ToastKind::Info),
                         }
                     } else {
-                        (false, None)
+                        (false, None, ToastKind::Info)
                     }
                 }
             }
@@ -278,6 +285,7 @@ impl RustNotesApp {
             load_status: actual_load_status,
             is_read_only,
             toast_message: toast,
+            toast_kind,
             unloaded_notebook_metas,
             current_nav_view: NavView::Documents,
             search_query: String::new(),
@@ -293,7 +301,7 @@ impl RustNotesApp {
             rename_notebook_cover: COVER_PALETTE[0],
             renaming_folder_id: None,
             rename_folder_name: String::new(),
-            rename_folder_color: Color32::from_rgb(136, 179, 213),
+            rename_folder_color: COVER_PALETTE[1],
             bulk_moving_notebook_ids: Vec::new(),
             confirm_bulk_delete_ids: Vec::new(),
             show_new_notebook_modal: false,
@@ -339,7 +347,7 @@ impl RustNotesApp {
             current_folder_id: None,
             show_new_folder_modal: false,
             new_folder_name: String::new(),
-            new_folder_color: Color32::from_rgb(136, 179, 213),
+            new_folder_color: COVER_PALETTE[1],
             moving_notebook_id: None,
             sidebar_tab: SidebarTab::Thumbnails,
             show_add_outline_modal: false,
@@ -379,5 +387,31 @@ impl RustNotesApp {
             last_v_key_down: false,
             app_clipboard_win_seq: 0,
         }
+    }
+
+    pub fn set_toast(&mut self, kind: ToastKind, msg: impl Into<String>) {
+        self.toast_kind = kind;
+        self.toast_message = Some(msg.into());
+    }
+
+    pub fn set_toast_info(&mut self, msg: impl Into<String>) {
+        self.set_toast(ToastKind::Info, msg);
+    }
+
+    pub fn set_toast_success(&mut self, msg: impl Into<String>) {
+        self.set_toast(ToastKind::Success, msg);
+    }
+
+    pub fn set_toast_warning(&mut self, msg: impl Into<String>) {
+        self.set_toast(ToastKind::Warning, msg);
+    }
+
+    pub fn set_toast_error(&mut self, msg: impl Into<String>) {
+        self.set_toast(ToastKind::Error, msg);
+    }
+
+    pub fn clear_toast(&mut self) {
+        self.toast_message = None;
+        self.toast_kind = ToastKind::Info;
     }
 }
