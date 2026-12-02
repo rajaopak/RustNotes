@@ -434,10 +434,11 @@ pub fn render_zoom_window_canvas(
         }
     }
 
+    let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
     painter.rect_stroke(
         zw_rect,
         4.0,
-        Stroke::new(2.0_f32, Color32::from_rgb(0, 114, 206)),
+        Stroke::new(2.0_f32, palette.accent),
         egui::StrokeKind::Outside,
     );
 
@@ -453,18 +454,20 @@ pub fn render_zoom_target_indicator(
     if !state.show_zoom_window {
         return;
     }
+    let palette = crate::app::theme::UiPalette::from_visuals(&painter.ctx().style().visuals);
+    let accent = palette.accent;
     let z_min = page_to_screen(state.zoom_target_rect.min);
     let z_max = page_to_screen(state.zoom_target_rect.max);
     let z_screen_rect = Rect::from_min_max(z_min, z_max);
     painter.rect_filled(
         z_screen_rect,
         2.0,
-        Color32::from_rgba_unmultiplied(0, 114, 206, 18),
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 18),
     );
     painter.rect_stroke(
         z_screen_rect,
         2.0,
-        Stroke::new(2.0_f32, Color32::from_rgb(0, 114, 206)),
+        Stroke::new(2.0_f32, accent),
         egui::StrokeKind::Outside,
     );
     // Indikator zona auto-advance (25% sisi kanan)
@@ -476,6 +479,6 @@ pub fn render_zoom_target_indicator(
     painter.rect_filled(
         adv_rect,
         0.0,
-        Color32::from_rgba_unmultiplied(0, 114, 206, 35),
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 35),
     );
 }

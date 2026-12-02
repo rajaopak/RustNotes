@@ -1,3 +1,5 @@
+use crate::app::icons::{self, Icon};
+use crate::app::theme::{self, RADIUS_LG, RADIUS_MD, SPACE_SM, SPACE_XS, TYPE_META, UiPalette};
 use crate::canvas::state::CanvasState;
 use crate::geometry::{
     calculate_auto_fit_font_size, calculate_shape_text_bounds, change_shape_kind,
@@ -5,8 +7,17 @@ use crate::geometry::{
 use crate::model::{ConnectorRoute, DrawObject, MarkerKind, Page, Point2D, ShapeKind};
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Ui, Vec2};
 
-/// Tema visual dinamis untuk bilah alat mengambang (Floating Toolbars: Connector, Shape).
-/// Menyesuaikan warna latar belakang, teks, border, dan tombol dengan tema aktif aplikasi (Dark / Light).
+/// Memformat ketebalan garis (mis. `1.5 px`, `2.5 px`, `4 px`, `6 px`) tanpa kehilangan presisi desimal.
+pub(crate) fn format_stroke_px(width: f32) -> String {
+    if (width - width.round()).abs() < 0.05 {
+        format!("{:.0} px", width)
+    } else {
+        format!("{width:.1} px")
+    }
+}
+
+/// Tema visual dinamis untuk bilah alat mengambang (Floating Toolbars: Connector, Shape, Text).
+/// Menyesuaikan warna latar belakang, teks, border, dan tombol dengan `UiPalette` aktif (Dark / Light).
 #[derive(Clone, Copy, Debug)]
 pub struct FloatingToolbarStyle {
     pub bg_color: Color32,
@@ -25,63 +36,20 @@ pub struct FloatingToolbarStyle {
 
 impl FloatingToolbarStyle {
     pub fn from_ui(ui: &egui::Ui) -> Self {
-        let is_dark = ui.visuals().dark_mode;
-        if is_dark {
-            let bg_color = Color32::from_rgba_unmultiplied(36, 34, 36, 250);
-            let border_color = Color32::from_rgb(68, 65, 68);
-            let primary_text_color = Color32::from_rgb(240, 240, 242);
-            let secondary_text_color = Color32::from_rgb(168, 166, 172);
-            let inactive_btn_bg = Color32::from_rgb(48, 45, 48);
-            let hovered_btn_bg = Color32::from_rgb(64, 60, 64);
-            let active_btn_bg = Color32::from_rgb(0, 114, 206);
-            let divider_color = Color32::from_rgb(65, 62, 65);
-            Self {
-                bg_color,
-                border_color,
-                border_stroke: Stroke::new(1.0_f32, border_color),
-                primary_text_color,
-                secondary_text_color,
-                inactive_btn_bg,
-                hovered_btn_bg,
-                active_btn_bg,
-                divider_color,
-                divider_stroke: Stroke::new(1.0_f32, divider_color),
-                shadow: egui::epaint::Shadow {
-                    offset: [0, 4],
-                    blur: 16,
-                    spread: 1,
-                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 110),
-                },
-                is_dark: true,
-            }
-        } else {
-            let bg_color = Color32::from_rgba_unmultiplied(252, 251, 249, 250);
-            let border_color = Color32::from_rgb(205, 218, 232);
-            let primary_text_color = Color32::from_rgb(33, 37, 41);
-            let secondary_text_color = Color32::from_rgb(108, 117, 125);
-            let inactive_btn_bg = Color32::from_rgb(238, 236, 232);
-            let hovered_btn_bg = Color32::from_rgb(222, 228, 238);
-            let active_btn_bg = Color32::from_rgb(0, 114, 206);
-            let divider_color = Color32::from_rgb(215, 212, 206);
-            Self {
-                bg_color,
-                border_color,
-                border_stroke: Stroke::new(1.0_f32, border_color),
-                primary_text_color,
-                secondary_text_color,
-                inactive_btn_bg,
-                hovered_btn_bg,
-                active_btn_bg,
-                divider_color,
-                divider_stroke: Stroke::new(1.0_f32, divider_color),
-                shadow: egui::epaint::Shadow {
-                    offset: [0, 3],
-                    blur: 12,
-                    spread: 0,
-                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 40),
-                },
-                is_dark: false,
-            }
+        let pal = UiPalette::from_visuals(ui.visuals());
+        Self {
+            bg_color: pal.bg_elevated,
+            border_color: pal.border_subtle,
+            border_stroke: Stroke::new(1.0_f32, pal.border_subtle),
+            primary_text_color: pal.text_primary,
+            secondary_text_color: pal.text_secondary,
+            inactive_btn_bg: pal.btn_neutral_bg,
+            hovered_btn_bg: pal.btn_neutral_hover,
+            active_btn_bg: pal.accent,
+            divider_color: pal.border_subtle,
+            divider_stroke: Stroke::new(1.0_f32, pal.border_subtle),
+            shadow: pal.floating_shadow(),
+            is_dark: pal.is_dark,
         }
     }
 }
@@ -105,6 +73,11 @@ pub fn render_floating_connector_toolbar(
     );
 
     let tb_style = FloatingToolbarStyle::from_ui(ui);
+    let pal = if tb_style.is_dark {
+        UiPalette::dark()
+    } else {
+        UiPalette::light()
+    };
     let area_id = egui::Id::new("floating_connector_toolbar");
     egui::Area::new(area_id)
         .fixed_pos(panel_pos)
@@ -113,7 +86,7 @@ pub fn render_floating_connector_toolbar(
             egui::Frame::popup(ui.style())
                 .fill(tb_style.bg_color)
                 .stroke(tb_style.border_stroke)
-                .corner_radius(8.0)
+                .corner_radius(RADIUS_LG)
                 .shadow(tb_style.shadow)
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
@@ -129,10 +102,16 @@ pub fn render_floating_connector_toolbar(
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
 
                         // 1. Jenis Rute Jalur
-                        ui.menu_button(lang.tr("🔀 Rute", "🔀 Route"), |ui| {
-                            if ui
-                                .button(lang.tr("📏 Garis Lurus", "📏 Straight"))
-                                .clicked()
+                        ui.menu_button(lang.tr("Rute", "Route"), |ui| {
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::RouteStraight,
+                                lang.tr("Garis Lurus", "Straight"),
+                                false,
+                                156.0,
+                            )
+                            .clicked()
                             {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
@@ -149,9 +128,15 @@ pub fn render_floating_connector_toolbar(
                                 }
                                 ui.close_menu();
                             }
-                            if ui
-                                .button(lang.tr("🔀 Siku (Orthogonal)", "🔀 Orthogonal"))
-                                .clicked()
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::RouteOrthogonal,
+                                lang.tr("Siku (Orthogonal)", "Orthogonal"),
+                                false,
+                                156.0,
+                            )
+                            .clicked()
                             {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
@@ -168,9 +153,15 @@ pub fn render_floating_connector_toolbar(
                                 }
                                 ui.close_menu();
                             }
-                            if ui
-                                .button(lang.tr("〰 Lengkung (Curved)", "〰 Curved"))
-                                .clicked()
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::RouteCurved,
+                                lang.tr("Lengkung (Curved)", "Curved"),
+                                false,
+                                156.0,
+                            )
+                            .clicked()
                             {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
@@ -192,8 +183,17 @@ pub fn render_floating_connector_toolbar(
                         ui.separator();
 
                         // 2. Marker Ujung Panah
-                        ui.menu_button(lang.tr("➔ Ujung", "➔ Ends"), |ui| {
-                            if ui.button(lang.tr("Tanpa Panah", "No Arrows")).clicked() {
+                        ui.menu_button(lang.tr("Ujung", "Ends"), |ui| {
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::ShapeLine,
+                                lang.tr("Tanpa Panah", "No Arrows"),
+                                false,
+                                164.0,
+                            )
+                            .clicked()
+                            {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
                                     if obj.id() == conn_id
@@ -205,9 +205,15 @@ pub fn render_floating_connector_toolbar(
                                 }
                                 ui.close_menu();
                             }
-                            if ui
-                                .button(lang.tr("➔ Panah di Akhir", "➔ End Arrow"))
-                                .clicked()
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::ArrowEnd,
+                                lang.tr("Panah di Akhir", "End Arrow"),
+                                false,
+                                164.0,
+                            )
+                            .clicked()
                             {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
@@ -220,9 +226,15 @@ pub fn render_floating_connector_toolbar(
                                 }
                                 ui.close_menu();
                             }
-                            if ui
-                                .button(lang.tr("↔ Panah di Kedua Ujung", "↔ Both Ends Arrows"))
-                                .clicked()
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::ArrowBoth,
+                                lang.tr("Panah Kedua Ujung", "Both Ends Arrows"),
+                                false,
+                                164.0,
+                            )
+                            .clicked()
                             {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
@@ -266,7 +278,7 @@ pub fn render_floating_connector_toolbar(
                                 ui.painter().circle_stroke(
                                     c_rect.center(),
                                     7.0,
-                                    Stroke::new(1.0_f32, Color32::from_rgb(90, 88, 92)),
+                                    Stroke::new(1.0_f32, pal.border_strong),
                                 );
                             }
                             if is_selected {
@@ -313,8 +325,11 @@ pub fn render_floating_connector_toolbar(
 
                         for &w in &[1.5_f32, 2.5_f32, 4.0_f32, 6.0_f32] {
                             let is_active = (cur_w - w).abs() < 0.2;
-                            let label = format!("{:.0}px", w);
-                            if ui.selectable_label(is_active, label).clicked() {
+                            let label = format_stroke_px(w);
+                            if ui
+                                .selectable_label(is_active, theme::ui_mono(label, TYPE_META))
+                                .clicked()
+                            {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
                                     if obj.id() == conn_id
@@ -333,18 +348,23 @@ pub fn render_floating_connector_toolbar(
                             o.id() == conn_id
                                 && matches!(o, DrawObject::Connector { locked: true, .. })
                         });
-                        let lock_text = if is_locked {
-                            lang.tr("🔓 Buka", "🔓 Unlock")
-                        } else {
-                            lang.tr("🔒 Kunci", "🔒 Lock")
-                        };
-                        if ui
-                            .button(lock_text)
-                            .on_hover_text(lang.tr(
-                                "Kunci atau Buka Kunci Connector",
-                                "Lock or Unlock Connector",
-                            ))
-                            .clicked()
+                        if icons::icon_text_button(
+                            ui,
+                            &pal,
+                            if is_locked { Icon::Unlock } else { Icon::Lock },
+                            if is_locked {
+                                lang.tr("Buka", "Unlock")
+                            } else {
+                                lang.tr("Kunci", "Lock")
+                            },
+                            is_locked,
+                            72.0,
+                        )
+                        .on_hover_text(lang.tr(
+                            "Kunci atau buka kunci konektor",
+                            "Lock or unlock connector",
+                        ))
+                        .clicked()
                         {
                             state.push_undo(&page.id, &page.objects);
                             for obj in &mut page.objects {
@@ -356,20 +376,26 @@ pub fn render_floating_connector_toolbar(
                             }
                         }
 
-                        // Task 8.3 & 8.6: Reset Jalur Otomatis bila memiliki titik kontrol manual
+                        // Reset Jalur Otomatis bila memiliki titik kontrol manual
                         let has_cps = page.objects.iter().any(|o| {
                             o.id() == conn_id
                                 && matches!(o, DrawObject::Connector { control_points, .. } if !control_points.is_empty())
                         });
                         if has_cps {
                             ui.separator();
-                            if ui
-                                .button(lang.tr("↺ Jalur Otomatis", "↺ Auto Route"))
-                                .on_hover_text(lang.tr(
-                                    "Hapus semua tikungan manual dan kembali ke rute otomatis",
-                                    "Clear manual control points and restore automatic routing",
-                                ))
-                                .clicked()
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::RefreshCw,
+                                lang.tr("Rute Otomatis", "Auto Route"),
+                                false,
+                                108.0,
+                            )
+                            .on_hover_text(lang.tr(
+                                "Hapus titik kontrol manual dan kembalikan ke rute otomatis",
+                                "Clear manual control points and restore automatic routing",
+                            ))
+                            .clicked()
                             {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
@@ -407,6 +433,11 @@ pub fn render_floating_shape_toolbar(
     );
 
     let tb_style = FloatingToolbarStyle::from_ui(ui);
+    let pal = if tb_style.is_dark {
+        UiPalette::dark()
+    } else {
+        UiPalette::light()
+    };
     let area_id = egui::Id::new("floating_shape_toolbar");
     egui::Area::new(area_id)
         .fixed_pos(panel_pos)
@@ -415,7 +446,7 @@ pub fn render_floating_shape_toolbar(
             egui::Frame::popup(ui.style())
                 .fill(tb_style.bg_color)
                 .stroke(tb_style.border_stroke)
-                .corner_radius(8.0)
+                .corner_radius(RADIUS_LG)
                 .shadow(tb_style.shadow)
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
@@ -430,104 +461,92 @@ pub fn render_floating_shape_toolbar(
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
 
-                        // 1. Tombol Cepat "Rounded Rectangle" (Task 5.5) & Jenis Bentuk (5.3)
-                        ui.menu_button(lang.tr("📐 Bentuk", "📐 Shape"), |ui| {
-                            if ui.button("▢ Rounded Rect").clicked() {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string())
-                                        && let DrawObject::Shape { width, height, .. } = obj
-                                    {
-                                        let cr = ((*width).min(*height) * 0.12).clamp(4.0, 14.0);
-                                        change_shape_kind(obj, ShapeKind::Rectangle, cr);
+                        // 1. Pilihan Bentuk (Shape Kind)
+                        ui.menu_button(lang.tr("Bentuk", "Shape"), |ui| {
+                            let choices = [
+                                (
+                                    ShapeKind::Rectangle,
+                                    true,
+                                    Icon::ShapeRoundedRect,
+                                    lang.tr("Persegi Bulat", "Rounded Rect"),
+                                ),
+                                (
+                                    ShapeKind::Rectangle,
+                                    false,
+                                    Icon::ShapeRect,
+                                    lang.tr("Persegi Panjang", "Rectangle"),
+                                ),
+                                (
+                                    ShapeKind::Ellipse,
+                                    false,
+                                    Icon::ShapeEllipse,
+                                    lang.tr("Elips", "Ellipse"),
+                                ),
+                                (
+                                    ShapeKind::Diamond,
+                                    false,
+                                    Icon::ShapeDiamond,
+                                    lang.tr("Belah Ketupat", "Diamond"),
+                                ),
+                                (
+                                    ShapeKind::Triangle,
+                                    false,
+                                    Icon::ShapeTriangle,
+                                    lang.tr("Segitiga", "Triangle"),
+                                ),
+                                (
+                                    ShapeKind::Parallelogram,
+                                    false,
+                                    Icon::ShapeParallelogram,
+                                    lang.tr("Jajar Genjang", "Parallelogram"),
+                                ),
+                                (
+                                    ShapeKind::Line,
+                                    false,
+                                    Icon::ShapeLine,
+                                    lang.tr("Garis", "Line"),
+                                ),
+                            ];
+                            for (kind, rounded, icon, label) in choices {
+                                if icons::icon_text_button(ui, &pal, icon, label, false, 156.0)
+                                    .clicked()
+                                {
+                                    state.push_undo(&page.id, &page.objects);
+                                    for obj in &mut page.objects {
+                                        if state.selected_ids.contains(&obj.id().to_string()) {
+                                            let cr = if rounded {
+                                                if let DrawObject::Shape { width, height, .. } = obj
+                                                {
+                                                    ((*width).min(*height) * 0.12).clamp(4.0, 14.0)
+                                                } else {
+                                                    8.0
+                                                }
+                                            } else {
+                                                0.0
+                                            };
+                                            change_shape_kind(obj, kind, cr);
+                                        }
                                     }
+                                    state.invalidate_mesh_for_selection();
+                                    state.spatial_grid.rebuild(&page.objects);
+                                    ui.close_menu();
                                 }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
-                            }
-                            if ui
-                                .button(lang.tr("▭ Persegi Panjang", "▭ Rectangle"))
-                                .clicked()
-                            {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string()) {
-                                        change_shape_kind(obj, ShapeKind::Rectangle, 0.0);
-                                    }
-                                }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
-                            }
-                            if ui.button(lang.tr("⬭ Elips", "⬭ Ellipse")).clicked() {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string()) {
-                                        change_shape_kind(obj, ShapeKind::Ellipse, 0.0);
-                                    }
-                                }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
-                            }
-                            if ui.button(lang.tr("◇ Belah Ketupat", "◇ Diamond")).clicked() {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string()) {
-                                        change_shape_kind(obj, ShapeKind::Diamond, 0.0);
-                                    }
-                                }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
-                            }
-                            if ui.button(lang.tr("△ Segitiga", "△ Triangle")).clicked() {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string()) {
-                                        change_shape_kind(obj, ShapeKind::Triangle, 0.0);
-                                    }
-                                }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
-                            }
-                            if ui
-                                .button(lang.tr("▱ Jajar Genjang", "▱ Parallelogram"))
-                                .clicked()
-                            {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string()) {
-                                        change_shape_kind(obj, ShapeKind::Parallelogram, 0.0);
-                                    }
-                                }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
-                            }
-                            if ui.button(lang.tr("╱ Garis", "╱ Line")).clicked() {
-                                state.push_undo(&page.id, &page.objects);
-                                for obj in &mut page.objects {
-                                    if state.selected_ids.contains(&obj.id().to_string()) {
-                                        change_shape_kind(obj, ShapeKind::Line, 0.0);
-                                    }
-                                }
-                                state.invalidate_mesh_for_selection();
-                                state.spatial_grid.rebuild(&page.objects);
-                                ui.close_menu();
                             }
                         });
 
-                        // Tombol Cepat "Rounded Rectangle" (Task 5.5)
-                        if ui
-                            .button(lang.tr("▢ Bulat", "▢ Rounded"))
-                            .on_hover_text(lang.tr(
-                                "Beralih ke Rounded Rectangle",
-                                "Switch to Rounded Rectangle",
-                            ))
-                            .clicked()
+                        // Tombol Cepat "Rounded Rectangle"
+                        if icons::icon_text_button(
+                            ui,
+                            &pal,
+                            Icon::ShapeRoundedRect,
+                            lang.tr("Bulat", "Rounded"),
+                            false,
+                            72.0,
+                        )
+                        .on_hover_text(
+                            lang.tr("Ubah sudut menjadi membulat", "Switch to rounded rectangle"),
+                        )
+                        .clicked()
                         {
                             state.push_undo(&page.id, &page.objects);
                             for obj in &mut page.objects {
@@ -546,12 +565,12 @@ pub fn render_floating_shape_toolbar(
 
                         // 2. Warna Garis
                         for &col in &[
-                            Color32::from_rgb(33, 37, 41),   // Hitam
-                            Color32::from_rgb(0, 114, 206),  // Biru
-                            Color32::from_rgb(220, 53, 69),  // Merah
-                            Color32::from_rgb(40, 167, 69),  // Hijau
-                            Color32::from_rgb(253, 126, 20), // Oranye
-                            Color32::from_rgb(111, 66, 193), // Ungu
+                            Color32::from_rgb(33, 37, 41),
+                            Color32::from_rgb(0, 114, 206),
+                            Color32::from_rgb(220, 53, 69),
+                            Color32::from_rgb(40, 167, 69),
+                            Color32::from_rgb(253, 126, 20),
+                            Color32::from_rgb(111, 66, 193),
                         ] {
                             let (c_rect, resp) =
                                 ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
@@ -560,7 +579,7 @@ pub fn render_floating_shape_toolbar(
                                 ui.painter().circle_stroke(
                                     c_rect.center(),
                                     8.0,
-                                    Stroke::new(1.5_f32, Color32::from_rgb(0, 114, 206)),
+                                    Stroke::new(1.5_f32, pal.border_accent),
                                 );
                             }
                             if resp.clicked() {
@@ -580,8 +599,11 @@ pub fn render_floating_shape_toolbar(
 
                         // 3. Ketebalan Garis
                         for &w in &[1.5_f32, 2.5_f32, 4.0_f32, 6.0_f32] {
-                            let label = format!("{:.0}px", w);
-                            if ui.selectable_label(false, label).clicked() {
+                            let label = format_stroke_px(w);
+                            if ui
+                                .selectable_label(false, theme::ui_mono(label, TYPE_META))
+                                .clicked()
+                            {
                                 state.push_undo(&page.id, &page.objects);
                                 for obj in &mut page.objects {
                                     if state.selected_ids.contains(&obj.id().to_string())
@@ -597,12 +619,16 @@ pub fn render_floating_shape_toolbar(
                         ui.separator();
 
                         // 4. Warna Isi
-                        if ui
-                            .button(lang.tr("⊘ Isi", "⊘ Fill"))
-                            .on_hover_text(
-                                lang.tr("Tanpa Isi (Transparan)", "No Fill (Transparent)"),
-                            )
-                            .clicked()
+                        if icons::icon_text_button(
+                            ui,
+                            &pal,
+                            Icon::FillSlash,
+                            lang.tr("Isi", "Fill"),
+                            false,
+                            56.0,
+                        )
+                        .on_hover_text(lang.tr("Tanpa isi (transparan)", "No fill (transparent)"))
+                        .clicked()
                         {
                             state.push_undo(&page.id, &page.objects);
                             for obj in &mut page.objects {
@@ -643,7 +669,7 @@ pub fn render_floating_shape_toolbar(
                             ui.painter().rect_stroke(
                                 f_rect,
                                 2.0,
-                                Stroke::new(1.0_f32, Color32::from_rgb(180, 195, 210)),
+                                Stroke::new(1.0_f32, pal.border_strong),
                                 egui::StrokeKind::Outside,
                             );
                             let resp = resp.on_hover_text(tooltip);
@@ -651,7 +677,7 @@ pub fn render_floating_shape_toolbar(
                                 ui.painter().rect_stroke(
                                     f_rect,
                                     2.0,
-                                    Stroke::new(1.5_f32, Color32::from_rgb(0, 114, 206)),
+                                    Stroke::new(1.5_f32, pal.border_accent),
                                     egui::StrokeKind::Outside,
                                 );
                             }
@@ -670,14 +696,20 @@ pub fn render_floating_shape_toolbar(
 
                         ui.separator();
 
-                        // Tombol Tambah/Edit Teks di dalam Bentuk (Task 6.1)
-                        if ui
-                            .button(lang.tr("✍ Teks", "✍ Text"))
-                            .on_hover_text(lang.tr(
-                                "Tulis atau Sunting Teks di dalam Bentuk",
-                                "Write or Edit Text inside Shape",
-                            ))
-                            .clicked()
+                        // Tombol Tambah/Edit Teks di dalam Bentuk
+                        if icons::icon_text_button(
+                            ui,
+                            &pal,
+                            Icon::Edit,
+                            lang.tr("Teks", "Text"),
+                            false,
+                            68.0,
+                        )
+                        .on_hover_text(lang.tr(
+                            "Tulis atau sunting teks di dalam bentuk",
+                            "Write or edit text inside shape",
+                        ))
+                        .clicked()
                             && let Some(id) = state.selected_ids.first().cloned()
                             && let Some(obj) = page.objects.iter_mut().find(|o| o.id() == id)
                             && !obj.is_locked()
@@ -701,17 +733,22 @@ pub fn render_floating_shape_toolbar(
                         ui.separator();
 
                         // 5. Kunci / Buka Kunci (Lock / Unlock)
-                        let lock_text = if all_locked {
-                            lang.tr("🔓 Buka", "🔓 Unlock")
-                        } else {
-                            lang.tr("🔒 Kunci", "🔒 Lock")
-                        };
-                        if ui
-                            .button(lock_text)
-                            .on_hover_text(
-                                lang.tr("Kunci atau Buka Kunci Bentuk", "Lock or Unlock Shape"),
-                            )
-                            .clicked()
+                        if icons::icon_text_button(
+                            ui,
+                            &pal,
+                            if all_locked { Icon::Unlock } else { Icon::Lock },
+                            if all_locked {
+                                lang.tr("Buka", "Unlock")
+                            } else {
+                                lang.tr("Kunci", "Lock")
+                            },
+                            all_locked,
+                            72.0,
+                        )
+                        .on_hover_text(
+                            lang.tr("Kunci atau buka kunci bentuk", "Lock or unlock shape"),
+                        )
+                        .clicked()
                         {
                             state.push_undo(&page.id, &page.objects);
                             let new_state = !all_locked;
@@ -746,6 +783,11 @@ pub fn render_floating_text_toolbar(
     );
 
     let tb_style = FloatingToolbarStyle::from_ui(ui);
+    let pal = if tb_style.is_dark {
+        UiPalette::dark()
+    } else {
+        UiPalette::light()
+    };
     let area_id = egui::Id::new(("floating_text_toolbar", target_id));
     egui::Area::new(area_id)
         .fixed_pos(panel_pos)
@@ -754,7 +796,7 @@ pub fn render_floating_text_toolbar(
             egui::Frame::popup(ui.style())
                 .fill(tb_style.bg_color)
                 .stroke(tb_style.border_stroke)
-                .corner_radius(8.0)
+                .corner_radius(RADIUS_LG)
                 .shadow(tb_style.shadow)
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
@@ -768,7 +810,17 @@ pub fn render_floating_text_toolbar(
                     let lang = state.language;
                     if all_locked {
                         ui.horizontal(|ui| {
-                            ui.label(lang.tr("🔒 Terkunci", "🔒 Locked"));
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
+                            let (ic_r, _) =
+                                ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
+                            icons::paint_icon(
+                                ui.painter(),
+                                ic_r.center(),
+                                12.0,
+                                pal.danger,
+                                Icon::Lock,
+                            );
+                            ui.label(lang.tr("Terkunci", "Locked"));
                         });
                         return;
                     }
@@ -854,7 +906,7 @@ pub fn render_floating_text_toolbar(
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
 
                         // 1. Pilihan Font Family
-                        ui.menu_button(format!("🔤 {}", curr_family.name()), |ui| {
+                        ui.menu_button(curr_family.name(), |ui| {
                             for f in crate::model::FontFamilyPreset::ALL {
                                 if ui.button(f.name()).clicked() {
                                     new_family = f;
@@ -867,7 +919,10 @@ pub fn render_floating_text_toolbar(
                         ui.separator();
 
                         // 2. Ukuran Font Stepper, DragValue Smooth & Presets
-                        if ui.button("➖").clicked() && curr_font_size > min_fs {
+                        if icons::icon_button(ui, &pal, Icon::Minus, false, Vec2::splat(24.0), 12.0)
+                            .clicked()
+                            && curr_font_size > min_fs
+                        {
                             new_font_size = (curr_font_size - 2.0).max(min_fs);
                             mutated = true;
                         }
@@ -881,8 +936,8 @@ pub fn render_floating_text_toolbar(
                                     .suffix(" pt"),
                             )
                             .on_hover_text(lang.tr(
-                                "Seret kiri/kanan atau klik untuk ubah ukuran font",
-                                "Drag left/right or click to adjust font size",
+                                "Seret kiri atau kanan untuk ubah ukuran huruf",
+                                "Drag left or right to adjust font size",
                             ));
                         if dv_resp.drag_started() {
                             state.push_undo(&page.id, &page.objects);
@@ -894,7 +949,7 @@ pub fn render_floating_text_toolbar(
                                 push_undo_on_mutate = false;
                             }
                         }
-                        ui.menu_button("▾", |ui| {
+                        ui.menu_button("v", |ui| {
                             for sz in [
                                 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 40.0, 48.0,
                                 64.0, 96.0, 128.0,
@@ -909,7 +964,10 @@ pub fn render_floating_text_toolbar(
                                 }
                             }
                         });
-                        if ui.button("➕").clicked() && curr_font_size < max_fs {
+                        if icons::icon_button(ui, &pal, Icon::Plus, false, Vec2::splat(24.0), 12.0)
+                            .clicked()
+                            && curr_font_size < max_fs
+                        {
                             new_font_size = (curr_font_size + 2.0).min(max_fs);
                             mutated = true;
                         }
@@ -918,31 +976,31 @@ pub fn render_floating_text_toolbar(
 
                         // 3. Gaya Teks: Bold (B) & Italic (I)
                         let b_label = if curr_bold {
-                            egui::RichText::new("B").strong().color(Color32::WHITE)
+                            egui::RichText::new("B").strong().color(pal.text_on_accent)
                         } else {
-                            egui::RichText::new("B").strong()
+                            egui::RichText::new("B").strong().color(pal.text_primary)
                         };
                         let b_btn = if curr_bold {
                             ui.add(egui::Button::new(b_label).fill(tb_style.active_btn_bg))
                         } else {
                             ui.button(b_label)
                         };
-                        if b_btn.clicked() {
+                        if b_btn.on_hover_text(lang.tr("Tebal", "Bold")).clicked() {
                             new_bold = !curr_bold;
                             mutated = true;
                         }
 
                         let i_label = if curr_italic {
-                            egui::RichText::new("I").italics().color(Color32::WHITE)
+                            egui::RichText::new("I").italics().color(pal.text_on_accent)
                         } else {
-                            egui::RichText::new("I").italics()
+                            egui::RichText::new("I").italics().color(pal.text_primary)
                         };
                         let i_btn = if curr_italic {
                             ui.add(egui::Button::new(i_label).fill(tb_style.active_btn_bg))
                         } else {
                             ui.button(i_label)
                         };
-                        if i_btn.clicked() {
+                        if i_btn.on_hover_text(lang.tr("Miring", "Italic")).clicked() {
                             new_italic = !curr_italic;
                             mutated = true;
                         }
@@ -953,33 +1011,26 @@ pub fn render_floating_text_toolbar(
                         let aligns = [
                             (
                                 crate::model::TextAlign::Left,
-                                "⇤",
-                                lang.tr("Rata Kiri", "Align Left"),
+                                Icon::AlignLeft,
+                                lang.tr("Rata kiri", "Align left"),
                             ),
                             (
                                 crate::model::TextAlign::Center,
-                                "≡",
-                                lang.tr("Rata Tengah", "Align Center"),
+                                Icon::AlignCenter,
+                                lang.tr("Rata tengah", "Align center"),
                             ),
                             (
                                 crate::model::TextAlign::Right,
-                                "⇥",
-                                lang.tr("Rata Kanan", "Align Right"),
+                                Icon::AlignRight,
+                                lang.tr("Rata kanan", "Align right"),
                             ),
                         ];
                         for (al, icon, tip) in aligns {
                             let is_curr = curr_align == al;
-                            let btn = if is_curr {
-                                ui.add(
-                                    egui::Button::new(
-                                        egui::RichText::new(icon).color(Color32::WHITE),
-                                    )
-                                    .fill(tb_style.active_btn_bg),
-                                )
-                            } else {
-                                ui.button(icon)
-                            };
-                            if btn.on_hover_text(tip).clicked() {
+                            if icons::icon_button(ui, &pal, icon, is_curr, Vec2::splat(24.0), 13.0)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
                                 new_align = al;
                                 mutated = true;
                             }
@@ -988,7 +1039,7 @@ pub fn render_floating_text_toolbar(
                         ui.separator();
 
                         // 5. Palet Warna Teks
-                        ui.menu_button(lang.tr("🎨 Teks", "🎨 Text"), |ui| {
+                        ui.menu_button(lang.tr("Warna", "Color"), |ui| {
                             let text_colors = [
                                 (Color32::from_rgb(25, 27, 32), lang.tr("Hitam", "Black")),
                                 (Color32::from_rgb(100, 105, 115), lang.tr("Abu-abu", "Gray")),
@@ -1024,7 +1075,7 @@ pub fn render_floating_text_toolbar(
                         // 6. Warna Kertas Tempel (Bila StickyNote)
                         if is_sticky {
                             ui.separator();
-                            ui.menu_button(lang.tr("📝 Warna Tempel", "📝 Note Color"), |ui| {
+                            ui.menu_button(lang.tr("Kertas", "Note"), |ui| {
                                 let sticky_colors = [
                                     (
                                         Color32::from_rgb(254, 243, 189),
@@ -1071,15 +1122,18 @@ pub fn render_floating_text_toolbar(
                         // 7. Tombol Sunting (Aktifkan inline editor bila belum aktif)
                         if state.editing_text_id.as_deref() != Some(target_id) {
                             ui.separator();
-                            if ui
-                                .button(lang.tr("✏ Sunting", "✏ Edit"))
-                                .on_hover_text(
-                                    lang.tr(
-                                        "Buka penyunting teks langsung",
-                                        "Open inline text editor",
-                                    ),
-                                )
-                                .clicked()
+                            if icons::icon_text_button(
+                                ui,
+                                &pal,
+                                Icon::Edit,
+                                lang.tr("Sunting", "Edit"),
+                                false,
+                                78.0,
+                            )
+                            .on_hover_text(
+                                lang.tr("Buka penyunting teks langsung", "Open inline text editor"),
+                            )
+                            .clicked()
                             {
                                 state.editing_text_id = Some(target_id.to_string());
                                 state.focus_text_edit = true;
@@ -1425,17 +1479,18 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
         return;
     }
 
+    let pal = UiPalette::from_visuals(&ctx.style().visuals);
     let lang = state.language;
     let mut open = true;
     let title = if state.editing_equation_id.is_some() {
         lang.tr(
-            "📐 Edit LaTeX (Rumus, Tabel, Grafik, Geometri)",
-            "📐 Edit LaTeX (Formula, Table, Graph, Geometry)",
+            "Edit LaTeX (Rumus, Tabel, Grafik, Geometri)",
+            "Edit LaTeX (Formula, Table, Graph, Geometry)",
         )
     } else {
         lang.tr(
-            "📐 Sisipkan LaTeX (Rumus, Tabel, Grafik, Geometri)",
-            "📐 Insert LaTeX (Formula, Table, Graph, Geometry)",
+            "Sisipkan LaTeX (Rumus, Tabel, Grafik, Geometri)",
+            "Insert LaTeX (Formula, Table, Graph, Geometry)",
         )
     };
 
@@ -1468,36 +1523,37 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
         .max_width(max_w)
         .max_height(max_h)
         .constrain_to(screen_rect)
+        .frame(theme::modal_frame(&pal))
         .show(ctx, |ui| {
-            // Gunakan layout bottom_up agar bilah tombol tindakan ("Sisipkan" / "Batal")
-            // selalu tertambat di bagian paling bawah (pinned footer) dan tidak pernah
-            // terpotong atau terdorong ke luar layar ketika rumus sangat tinggi/panjang.
+            // Pinned bottom footer agar tombol tindakan ("Sisipkan ke Halaman" / "Batal") tetap terlihat
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                ui.add_space(4.0);
+                ui.add_space(SPACE_XS);
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_SM;
                     ui.add_enabled_ui(is_valid, |ui| {
                         let btn_text = if state.editing_equation_id.is_some() {
                             lang.tr("Perbarui Persamaan", "Update Equation")
                         } else {
                             lang.tr("Sisipkan ke Halaman", "Insert onto Page")
                         };
-                        if ui.button(btn_text).clicked() {
+                        if theme::primary_action_button(ui, &pal, btn_text, 152.0).clicked() {
                             insert_action = true;
                         }
                     });
-                    if ui.button(lang.tr("Batal", "Cancel")).clicked() {
+                    if theme::secondary_action_button(ui, &pal, lang.tr("Batal", "Cancel"), 88.0)
+                        .clicked()
+                    {
                         close_action = true;
                     }
                 });
-                ui.add_space(4.0);
+                ui.add_space(SPACE_XS);
                 ui.separator();
 
-                // Area konten di atas footer dengan ScrollArea vertikal dinamis
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(SPACE_SM, SPACE_SM);
 
                             ui.horizontal(|ui| {
                                 ui.label(lang.tr("Ukuran Font:", "Font Size:"));
@@ -1507,13 +1563,12 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
                                 );
                             });
 
-                            // Quick LaTeX Snippet Buttons
                             ui.label(
                                 egui::RichText::new(lang.tr(
                                     "Simbol & Rumus Cepat:",
                                     "Quick Symbols & Formulas:",
                                 ))
-                                .size(12.0)
+                                .size(TYPE_META)
                                 .strong(),
                             );
                             ui.horizontal_wrapped(|ui| {
@@ -1546,44 +1601,44 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
 
                             ui.label(
                                 egui::RichText::new(lang.tr(
-                                    "Template Tabel, Grafik & Geometri:",
+                                    "Templat Tabel, Grafik & Geometri:",
                                     "Table, Graph & Geometry Templates:",
                                 ))
-                                .size(12.0)
+                                .size(TYPE_META)
                                 .strong(),
                             );
                             ui.horizontal_wrapped(|ui| {
                                 let templates: [(&str, &str); 8] = [
                                     (
-                                        lang.tr("📊 Grafik Fungsi", "📊 Function Plot"),
+                                        lang.tr("Grafik Fungsi", "Function Plot"),
                                         "\\begin{axis}[title={$f(x) = x^2$}, xlabel={$x$}, ylabel={$y$}, xmin=-3, xmax=3, grid=major, axis lines=middle]\n\\addplot[blue, domain=-3:3]{x^2};\n\\addplot[red, dashed, domain=-3:3]{2*x + 1};\n\\legend{$x^2$, $2x+1$}\n\\end{axis}",
                                     ),
                                     (
-                                        lang.tr("📈 Grafik Data", "📈 Data Chart"),
+                                        lang.tr("Grafik Data", "Data Chart"),
                                         "\\begin{axis}[title={Data Pengamatan}, xlabel={Waktu}, ylabel={Nilai}, grid=major, ybar]\n\\addplot[teal] coordinates {(1, 3) (2, 7) (3, 5) (4, 9)};\n\\end{axis}",
                                     ),
                                     (
-                                        lang.tr("🧊 Grafik 3D", "🧊 3D Surface"),
+                                        lang.tr("Grafik 3D", "3D Surface"),
                                         "\\begin{tikzpicture}\n  \\begin{axis}[domain=-1:1, y domain=-1:1, xlabel={$x$}, ylabel={$y$}, zlabel={$z$}]\n    \\addplot3[surf] {x*y*exp(x+2*y-9*x^2-9*y^2)};\n  \\end{axis}\n\\end{tikzpicture}",
                                     ),
                                     (
-                                        lang.tr("📐 Geometri Segitiga", "📐 Triangle Geometry"),
+                                        lang.tr("Geometri Segitiga", "Triangle Geometry"),
                                         "\\begin{tikzpicture}\n\\filldraw[fill=blue!20, draw=blue, thick] (0,0) node[below left]{$A$} -- (4,0) node[below right]{$B$} -- (1.5,2.5) node[above]{$C$} -- cycle;\n\\draw[red, dashed] (1.5,2.5) -- (1.5,0) node[below]{$H$};\n\\end{tikzpicture}",
                                     ),
                                     (
-                                        lang.tr("⭕ Geometri Lingkaran", "⭕ Circle Geometry"),
+                                        lang.tr("Geometri Lingkaran", "Circle Geometry"),
                                         "\\begin{tikzpicture}\n\\draw[blue, thick] (0,0) circle (2);\n\\draw[red, ->, thick] (0,0) node[below left]{$O$} -- (1.41,1.41) node[midway, above left]{$r$};\n\\draw[green] (0.6,0) arc (0:45:0.6);\n\\end{tikzpicture}",
                                     ),
                                     (
-                                        lang.tr("🕸 Graf Node-Edge", "🕸 Node-Edge Graph"),
+                                        lang.tr("Graf Node-Edge", "Node-Edge Graph"),
                                         "\\begin{tikzpicture}\n\\node[circle, draw=blue, fill=blue!15] (A) at (0,0) {A};\n\\node[circle, draw=blue, fill=blue!15] (B) at (3,1.2) {B};\n\\node[circle, draw=blue, fill=blue!15] (C) at (3,-1.2) {C};\n\\draw[->, thick] (A) -- node[above]{2} (B);\n\\draw[->, thick] (A) -- node[below]{5} (C);\n\\draw[->, dashed, red] (B) -- node[right]{3} (C);\n\\end{tikzpicture}",
                                     ),
                                     (
-                                        lang.tr("📋 Tabel", "📋 Table"),
+                                        lang.tr("Tabel", "Table"),
                                         "\\begin{tabular}{|l|c|r|}\n\\hline\n\\textbf{Fungsi} & \\textbf{Turunan} & \\textbf{Nilai} \\\\\n\\hline\n$x^2$ & $2x$ & 4 \\\\\n$\\sin(x)$ & $\\cos(x)$ & 1 \\\\\n\\hline\n\\end{tabular}",
                                     ),
                                     (
-                                        lang.tr("[M] Matriks", "[M] Matrix"),
+                                        lang.tr("Matriks", "Matrix"),
                                         "A = \\begin{pmatrix}\n1 & 2 \\\\\n3 & 4\n\\end{pmatrix}",
                                     ),
                                 ];
@@ -1609,10 +1664,9 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
 
                             ui.separator();
 
-                            // Live Preview Box dengan batas tinggi dan auto-fit + scroll internal
                             ui.label(
                                 egui::RichText::new(lang.tr("Pratinjau Visual:", "Visual Preview:"))
-                                    .size(12.0)
+                                    .size(TYPE_META)
                                     .strong(),
                             );
 
@@ -1624,27 +1678,11 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
                                         preview_font_size,
                                     );
 
-                                    let bg_col = if ui.visuals().dark_mode {
-                                        Color32::from_rgb(32, 32, 36)
-                                    } else {
-                                        Color32::from_rgb(248, 249, 250)
-                                    };
-                                    let border_col = if ui.visuals().dark_mode {
-                                        Color32::from_rgb(60, 60, 65)
-                                    } else {
-                                        Color32::from_rgb(220, 224, 230)
-                                    };
-                                    let text_col = if ui.visuals().dark_mode {
-                                        Color32::from_rgb(240, 240, 245)
-                                    } else {
-                                        Color32::from_rgb(20, 20, 25)
-                                    };
-
                                     egui::Frame::group(ui.style())
-                                        .fill(bg_col)
-                                        .stroke(Stroke::new(1.0_f32, border_col))
-                                        .corner_radius(4.0)
-                                        .inner_margin(8.0)
+                                        .fill(pal.bg_input)
+                                        .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                                        .corner_radius(RADIUS_MD)
+                                        .inner_margin(SPACE_SM)
                                         .show(ui, |ui| {
                                             egui::ScrollArea::both()
                                                 .max_height(280.0)
@@ -1675,7 +1713,7 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
                                                             Pos2::new(render_x, render_y),
                                                             preview_scale,
                                                             0.0,
-                                                            text_col,
+                                                            pal.text_primary,
                                                         );
                                                     }
                                                 });
@@ -1684,29 +1722,29 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
                                 Ok(_) => {
                                     ui.label(
                                         egui::RichText::new(lang.tr(
-                                            "Ketik kode LaTeX atau pilih template di atas untuk melihat pratinjau visual.",
-                                            "Enter LaTeX code or pick a template above to see a visual preview.",
+                                            "Ketik kode LaTeX atau pilih templat di atas untuk melihat pratinjau",
+                                            "Enter LaTeX code or pick a template above to see a preview",
                                         ))
                                         .italics()
-                                        .color(Color32::GRAY),
+                                        .color(pal.text_muted),
                                     );
                                 }
                                 Err(err) => {
                                     ui.colored_label(
-                                        Color32::from_rgb(235, 87, 87),
+                                        pal.danger,
                                         format!(
-                                            "⚠️ {}: {}",
+                                            "{}: {}",
                                             lang.tr("Kesalahan sintaks", "Syntax error"),
                                             err
                                         ),
                                     );
                                     ui.label(
                                         egui::RichText::new(lang.tr(
-                                            "Catatan: Mendukung rumus matematika, tabel (tabular/array/pmatrix/cases), grafik 2D & 3D (axis/addplot/addplot3), geometri & graf (tikzpicture), maupun dokumen LaTeX lengkap (\\begin{document}).",
-                                            "Note: Supports math formulas, tables (tabular/array/pmatrix/cases), 2D & 3D plots (axis/addplot/addplot3), TikZ geometry & graphs, and full LaTeX documents (\\begin{document}).",
+                                            "Mendukung rumus matematika, tabel (tabular/array/pmatrix/cases), grafik 2D/3D (axis/addplot), dan TikZ.",
+                                            "Supports math formulas, tables (tabular/array/pmatrix/cases), 2D/3D plots (axis/addplot), and TikZ.",
                                         ))
-                                        .size(11.0)
-                                        .color(Color32::GRAY),
+                                        .size(TYPE_META)
+                                        .color(pal.text_muted),
                                     );
                                 }
                             }

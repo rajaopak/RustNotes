@@ -1,10 +1,15 @@
+use super::super::icons::{self, Icon};
 use super::super::state::RustNotesApp;
+use super::super::theme::{
+    self, RADIUS_MD, ROW_COMPACT, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_META, TYPE_SECONDARY,
+    UiPalette,
+};
 use crate::model::OutlineItem;
-use eframe::egui::{self, Align, Color32, Layout, RichText};
+use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
 impl RustNotesApp {
     pub(super) fn render_in_doc_search_modal(&mut self, ctx: &egui::Context, nb_idx: usize) {
-        // Fase 5: In-Document Search (Ctrl+F)
+        // In-Document Search (Ctrl+F)
         if !self.show_in_doc_search {
             return;
         }
@@ -13,7 +18,7 @@ impl RustNotesApp {
             return;
         }
         let lang = self.settings.language;
-        let palette = super::super::theme::UiPalette::from_ctx(ctx, self.settings.theme_mode);
+        let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
         let right_x = if self.settings.floating_tool_bar_visible
             && self.settings.floating_tool_bar_dock == crate::model::FloatingToolBarDock::Right
         {
@@ -21,32 +26,43 @@ impl RustNotesApp {
         } else {
             -24.0
         };
-        egui::Window::new(lang.tr("🔍 Cari di Dokumen", "🔍 Search In Document"))
+        egui::Window::new(lang.tr("Cari di Dokumen", "Search in Document"))
+            .id(egui::Id::new("rustnotes_in_doc_search_modal"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::RIGHT_TOP, [right_x, 96.0])
+            .frame(theme::floating_card_frame(&palette))
             .show(ctx, |ui| {
-                ui.set_width(280.0);
+                ui.set_width(288.0);
+                ui.spacing_mut().item_spacing.y = SPACE_SM;
                 ui.horizontal(|ui| {
-                    let query_resp = ui.text_edit_singleline(&mut self.doc_search_query);
+                    ui.spacing_mut().item_spacing.x = SPACE_XS;
+                    let query_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.doc_search_query)
+                            .desired_width(244.0)
+                            .hint_text(
+                                lang.tr("Cari teks atau catatan...", "Find text or notes..."),
+                            ),
+                    );
                     if query_resp.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                         self.show_in_doc_search = false;
                     }
-                    if ui.button("✕").clicked() {
+                    if icons::icon_button(ui, &palette, Icon::Close, false, Vec2::splat(28.0), 13.0)
+                        .clicked()
+                    {
                         self.show_in_doc_search = false;
                     }
                 });
 
                 let q = self.doc_search_query.trim().to_lowercase();
                 if !q.is_empty() {
-                    // Find all matches across all pages in active notebook (including Fase 8.6 OCR text)
                     let mut matches: Vec<(usize, String)> = Vec::new();
                     if let Some(nb) = self.library.notebooks.get(nb_idx) {
                         for (p_i, page) in nb.pages.iter().enumerate() {
                             if !page.ocr_text.is_empty()
                                 && page.ocr_text.to_lowercase().contains(&q)
                             {
-                                matches.push((p_i, format!("✍ OCR: {}", page.ocr_text)));
+                                matches.push((p_i, format!("OCR: {}", page.ocr_text)));
                             }
                             for obj in &page.objects {
                                 match obj {
@@ -59,7 +75,7 @@ impl RustNotesApp {
                                     crate::model::DrawObject::Shape {
                                         label: Some(lbl), ..
                                     } if lbl.text.to_lowercase().contains(&q) => {
-                                        matches.push((p_i, format!("📐 {}", lbl.text)));
+                                        matches.push((p_i, lbl.text.clone()));
                                     }
                                     _ => {}
                                 }
@@ -69,11 +85,9 @@ impl RustNotesApp {
 
                     if matches.is_empty() {
                         ui.label(
-                            RichText::new(
-                                lang.tr("Tidak ditemukan kecocokan.", "No matches found."),
-                            )
-                            .size(11.0)
-                            .color(palette.text_muted),
+                            RichText::new(lang.tr("Tidak ditemukan kecocokan", "No matches found"))
+                                .size(TYPE_META)
+                                .color(palette.text_muted),
                         );
                     } else {
                         if self.doc_search_current_match >= matches.len() {
@@ -82,36 +96,60 @@ impl RustNotesApp {
                         let cur_match = self.doc_search_current_match;
 
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
                             ui.label(
-                                RichText::new(format!(
-                                    "{}/{} {}",
-                                    cur_match + 1,
-                                    matches.len(),
-                                    lang.tr("hasil", "matches")
-                                ))
-                                .size(11.0)
+                                theme::ui_mono(
+                                    format!("{}/{}", cur_match + 1, matches.len()),
+                                    TYPE_META,
+                                )
                                 .color(palette.text_secondary),
                             );
-                            if ui.small_button("◀").clicked() {
-                                if cur_match == 0 {
-                                    self.doc_search_current_match = matches.len() - 1;
-                                } else {
-                                    self.doc_search_current_match -= 1;
-                                }
-                                if let Some((target_p, _)) =
-                                    matches.get(self.doc_search_current_match)
+                            ui.label(
+                                RichText::new(lang.tr("hasil", "matches"))
+                                    .size(TYPE_META)
+                                    .color(palette.text_muted),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                if icons::icon_button(
+                                    ui,
+                                    &palette,
+                                    Icon::ChevronRight,
+                                    false,
+                                    Vec2::splat(26.0),
+                                    13.0,
+                                )
+                                .clicked()
                                 {
-                                    self.navigate_to_page(nb_idx, *target_p);
+                                    self.doc_search_current_match = (cur_match + 1) % matches.len();
+                                    if let Some((target_p, _)) =
+                                        matches.get(self.doc_search_current_match)
+                                    {
+                                        self.navigate_to_page(nb_idx, *target_p);
+                                    }
                                 }
-                            }
-                            if ui.small_button("▶").clicked() {
-                                self.doc_search_current_match = (cur_match + 1) % matches.len();
-                                if let Some((target_p, _)) =
-                                    matches.get(self.doc_search_current_match)
+                                if icons::icon_button(
+                                    ui,
+                                    &palette,
+                                    Icon::ChevronLeft,
+                                    false,
+                                    Vec2::splat(26.0),
+                                    13.0,
+                                )
+                                .clicked()
                                 {
-                                    self.navigate_to_page(nb_idx, *target_p);
+                                    if cur_match == 0 {
+                                        self.doc_search_current_match = matches.len() - 1;
+                                    } else {
+                                        self.doc_search_current_match -= 1;
+                                    }
+                                    if let Some((target_p, _)) =
+                                        matches.get(self.doc_search_current_match)
+                                    {
+                                        self.navigate_to_page(nb_idx, *target_p);
+                                    }
                                 }
-                            }
+                            });
                         });
 
                         let target_page = matches[cur_match].0;
@@ -124,17 +162,17 @@ impl RustNotesApp {
                                 target_page + 1,
                                 snippet_preview
                             ))
-                            .size(10.0)
+                            .size(TYPE_META)
                             .color(palette.accent_text),
                         );
                     }
                 } else {
                     ui.label(
                         RichText::new(lang.tr(
-                            "Ketik kata untuk mencari teks...",
-                            "Type a keyword to search text...",
+                            "Ketik kata kunci untuk mencari di seluruh halaman",
+                            "Type a keyword to search across all pages",
                         ))
-                        .size(10.0)
+                        .size(TYPE_META)
                         .color(palette.text_muted),
                     );
                 }
@@ -148,8 +186,7 @@ impl RustNotesApp {
         notebook_id: &str,
     ) {
         let lang = self.settings.language;
-        let palette = super::super::theme::UiPalette::from_ctx(ctx, self.settings.theme_mode);
-        // Fase 5: Add Outline Item Modal Dialog
+        let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
         if !self.show_add_outline_modal {
             return;
         }
@@ -159,46 +196,64 @@ impl RustNotesApp {
         };
         if page_count == 0 {
             self.show_add_outline_modal = false;
-            self.toast_message = Some(
-                lang.tr(
-                    "⚠️ Tidak dapat menambahkan daftar isi pada buku catatan kosong.",
-                    "⚠️ Cannot add outline item to an empty notebook.",
-                )
-                .to_string(),
-            );
+            self.set_toast_warning(lang.tr(
+                "Tidak dapat menambahkan daftar isi pada catatan kosong",
+                "Cannot add outline item to an empty notebook",
+            ));
             return;
         }
         let target_page_idx = self.current_page_index.min(page_count - 1);
 
-        egui::Window::new(lang.tr("📑 Tambah ke Daftar Isi (Outline)", "📑 Add to Outline"))
+        egui::Window::new(lang.tr("Tambah ke Daftar Isi", "Add to Outline"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(theme::modal_frame(&palette))
             .show(ctx, |ui| {
-                ui.set_width(320.0);
+                ui.set_width(340.0);
                 ui.label(
-                    RichText::new(lang.tr(
-                        "Tambahkan Bab / Judul pada Halaman Aktif",
-                        "Add Section / Title on Current Page",
-                    ))
-                    .strong(),
+                    theme::ui_medium(
+                        ctx,
+                        lang.tr(
+                            "Tambahkan penanda bab pada halaman aktif",
+                            "Add section entry on current page",
+                        ),
+                        TYPE_SECONDARY,
+                    )
+                    .color(palette.text_primary),
                 );
                 ui.label(
                     RichText::new(format!(
-                        "{}: {}",
-                        lang.tr("Halaman saat ini", "Current page"),
+                        "{} {}",
+                        lang.tr("Halaman aktif:", "Current page:"),
                         target_page_idx + 1
                     ))
-                    .size(11.0)
+                    .size(TYPE_META)
                     .color(palette.text_muted),
                 );
-                ui.add_space(8.0);
-                ui.label(lang.tr("Judul / Topik:", "Title / Topic:"));
-                ui.text_edit_singleline(&mut self.new_outline_title);
-                ui.add_space(12.0);
+                ui.add_space(SPACE_SM);
+                ui.label(
+                    theme::ui_medium(ctx, lang.tr("Judul Topik", "Section Title"), TYPE_META)
+                        .color(palette.text_secondary),
+                );
+                ui.add_space(SPACE_XS);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_outline_title)
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add_space(SPACE_MD);
+                ui.separator();
+                ui.add_space(SPACE_SM);
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(lang.tr("Simpan", "Save")).clicked()
+                        ui.spacing_mut().item_spacing.x = SPACE_SM;
+                        if theme::primary_action_button(
+                            ui,
+                            &palette,
+                            lang.tr("Simpan", "Save"),
+                            92.0,
+                        )
+                        .clicked()
                             && !self.new_outline_title.trim().is_empty()
                         {
                             let item = OutlineItem {
@@ -213,7 +268,14 @@ impl RustNotesApp {
                             self.show_add_outline_modal = false;
                             self.new_outline_title.clear();
                         }
-                        if ui.button(lang.tr("Batal", "Cancel")).clicked() {
+                        if theme::secondary_action_button(
+                            ui,
+                            &palette,
+                            lang.tr("Batal", "Cancel"),
+                            84.0,
+                        )
+                        .clicked()
+                        {
                             self.show_add_outline_modal = false;
                         }
                     });
@@ -228,7 +290,7 @@ impl RustNotesApp {
         notebook_id: &str,
     ) {
         let lang = self.settings.language;
-        // Fase 8.6: Handwriting OCR Inspector & Search Index Modal
+        let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
         if !self.show_ocr_modal {
             return;
         }
@@ -238,42 +300,44 @@ impl RustNotesApp {
         };
         if page_count == 0 {
             self.show_ocr_modal = false;
-            self.toast_message = Some(
-                lang.tr(
-                    "⚠️ Tidak ada halaman aktif untuk inspeksi OCR.",
-                    "⚠️ No active page available for OCR inspection.",
-                )
-                .to_string(),
-            );
+            self.set_toast_warning(lang.tr(
+                "Tidak ada halaman aktif untuk inspeksi OCR",
+                "No active page available for OCR inspection",
+            ));
             return;
         }
         let cur_idx = self.current_page_index.min(page_count - 1);
 
         egui::Window::new(lang.tr(
-            "🔤 Ekstraksi OCR Tulisan Tangan",
-            "🔤 Handwriting OCR Extraction",
+            "Ekstraksi OCR Tulisan Tangan",
+            "Handwriting OCR Extraction",
         ))
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .frame(theme::modal_frame(&palette))
         .show(ctx, |ui| {
-            ui.set_width(380.0);
+            ui.set_width(400.0);
             ui.label(
-                RichText::new(lang.tr(
-                    "Teks Tulisan Tangan Terindeks (Halaman Aktif)",
-                    "Indexed Handwriting Text (Current Page)",
-                ))
-                .strong(),
+                theme::ui_medium(
+                    ctx,
+                    lang.tr(
+                        "Teks tulisan tangan terindeks",
+                        "Indexed handwriting text",
+                    ),
+                    TYPE_SECONDARY,
+                )
+                .color(palette.text_primary),
             );
             ui.label(
                 RichText::new(lang.tr(
-                    "Teks ini diekstrak secara otomatis dari goresan pena dan diindeks untuk pencarian global & Ctrl+F. Anda juga dapat menyuntingnya secara langsung.",
-                    "This text is automatically extracted from pen strokes and indexed for global & Ctrl+F search. You can also edit it directly.",
+                    "Teks ini diekstrak dari goresan pena dan diindeks untuk pencarian. Anda dapat menyuntingnya langsung di bawah.",
+                    "Extracted from pen strokes and indexed for search. You can edit the recognized text below.",
                 ))
-                .size(11.0)
-                .color(Color32::GRAY),
+                .size(TYPE_META)
+                .color(palette.text_muted),
             );
-            ui.add_space(8.0);
+            ui.add_space(SPACE_SM);
 
             let mut ocr_changed = false;
             if let Some(p) = self
@@ -299,11 +363,19 @@ impl RustNotesApp {
                 self.mark_dirty(notebook_id);
             }
 
-            ui.add_space(10.0);
+            ui.add_space(SPACE_MD);
+            ui.separator();
+            ui.add_space(SPACE_SM);
             ui.horizontal(|ui| {
-                if ui
-                    .button(lang.tr("🔄 Pindai Ulang Goresan", "🔄 Rescan Strokes"))
-                    .clicked()
+                if icons::icon_text_button(
+                    ui,
+                    &palette,
+                    Icon::RefreshCw,
+                    lang.tr("Pindai Ulang", "Rescan Strokes"),
+                    false,
+                    130.0,
+                )
+                .clicked()
                     && let Some(p) = self
                         .library
                         .notebooks
@@ -314,11 +386,23 @@ impl RustNotesApp {
                     self.mark_dirty(notebook_id);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(lang.tr("Tutup", "Close")).clicked() {
+                    if theme::primary_action_button(
+                        ui,
+                        &palette,
+                        lang.tr("Tutup", "Close"),
+                        84.0,
+                    )
+                    .clicked()
+                    {
                         self.show_ocr_modal = false;
                     }
                 });
             });
         });
     }
+}
+
+#[allow(dead_code)]
+fn _unused_document_modals_tokens() -> (f32, f32, f32) {
+    (RADIUS_MD, ROW_COMPACT, SPACE_MD)
 }

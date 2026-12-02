@@ -2,8 +2,10 @@ mod document_modals;
 mod page_modals;
 mod settings_modal;
 
+use super::icons::{self, Icon};
 use super::state::RustNotesApp;
-use eframe::egui::{self, Align, Layout, RichText};
+use super::theme::{self, SPACE_MD, SPACE_SM, TYPE_META, TYPE_SECONDARY, UiPalette};
+use eframe::egui::{self, Align, Layout, RichText, Vec2};
 
 impl RustNotesApp {
     pub fn render_editor_modals(&mut self, ctx: &egui::Context, nb_idx: usize) {
@@ -39,82 +41,149 @@ impl RustNotesApp {
     }
 
     pub(crate) fn render_about_modal(&mut self, ctx: &egui::Context) {
-        // Fase 7: About Dialog Modal
         if self.show_about_modal {
             let lang = self.settings.language;
-            let palette = super::theme::UiPalette::from_ctx(ctx, self.settings.theme_mode);
-            egui::Window::new(lang.tr("ℹ️ Tentang RustNotes", "ℹ️ About RustNotes"))
+            let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
+            egui::Window::new(lang.tr("Tentang RustNotes", "About RustNotes"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(theme::modal_frame(&palette))
                 .show(ctx, |ui| {
-                    ui.set_width(390.0);
+                    ui.set_width(392.0);
+                    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        self.show_about_modal = false;
+                    }
                     ui.vertical_centered(|ui| {
-                        ui.add_space(8.0);
+                        ui.add_space(SPACE_SM);
+                        let (badge_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
+                        ui.painter().rect_filled(
+                            badge_rect,
+                            10.0,
+                            palette.accent_soft_bg,
+                        );
+                        icons::paint_icon(
+                            ui.painter(),
+                            badge_rect.center(),
+                            22.0,
+                            palette.accent_text,
+                            Icon::BrandNotebook,
+                        );
+                        ui.add_space(SPACE_SM);
                         ui.label(
-                            RichText::new("RustNotes")
-                                .size(22.0)
-                                .strong()
-                                .color(palette.accent),
+                            theme::ui_medium(ctx, "RustNotes", 20.0).color(palette.text_primary),
                         );
                         ui.label(
-                            RichText::new(format!(
-                                "{} {}",
-                                lang.tr("Versi", "Version"),
-                                env!("CARGO_PKG_VERSION")
-                            ))
-                            .size(12.0)
+                            theme::ui_mono(
+                                format!(
+                                    "{} {}",
+                                    lang.tr("Versi", "Version"),
+                                    env!("CARGO_PKG_VERSION")
+                                ),
+                                TYPE_META,
+                            )
                             .color(palette.text_muted),
                         );
-                        ui.add_space(6.0);
+                        ui.add_space(SPACE_SM);
                         ui.label(
                             RichText::new(lang.tr(
-                                "Aplikasi Buku Catatan Digital 100% Pure Rust\nGPU Hardware-Accelerated (eframe/egui)",
-                                "100% Pure Rust Digital Notebook Workspace\nGPU Hardware-Accelerated (eframe/egui)",
+                                "Aplikasi buku catatan digital dan anotasi PDF native desktop berbasis Rust.",
+                                "Native Rust desktop digital notebook and PDF annotation workspace.",
                             ))
-                            .size(12.0)
-                            .color(palette.text_primary),
+                            .size(TYPE_SECONDARY)
+                            .color(palette.text_secondary),
                         );
                     });
-                    ui.add_space(12.0);
+                    ui.add_space(SPACE_MD);
                     ui.separator();
-                    ui.add_space(8.0);
+                    ui.add_space(SPACE_SM);
 
                     egui::Grid::new("about_grid")
-                        .spacing([16.0, 6.0])
+                        .spacing([16.0, 8.0])
                         .show(ui, |ui| {
                             ui.label(
-                                RichText::new(lang.tr("Format Berkas:", "File Format:")).strong(),
+                                theme::ui_medium(
+                                    ctx,
+                                    lang.tr("Format Berkas:", "File Format:"),
+                                    TYPE_META,
+                                )
+                                .color(palette.text_secondary),
                             );
-                            ui.label(".rnote (Zip Archive + JSON + Assets)");
+                            ui.label(
+                                theme::ui_mono(".rnote (Zip + JSON + Assets)", TYPE_META)
+                                    .color(palette.text_primary),
+                            );
                             ui.end_row();
 
                             ui.label(
-                                RichText::new(lang.tr("Mesin Inking:", "Inking Engine:")).strong(),
+                                theme::ui_medium(
+                                    ctx,
+                                    lang.tr("Mesin Gambar:", "Inking Engine:"),
+                                    TYPE_META,
+                                )
+                                .color(palette.text_secondary),
                             );
-                            ui.label("Bézier Ribbon Mesh + Spatial Grid Index");
+                            ui.label(
+                                RichText::new("Bézier Ribbon Mesh + Spatial Grid Index")
+                                    .size(TYPE_META)
+                                    .color(palette.text_primary),
+                            );
                             ui.end_row();
 
                             ui.label(
-                                RichText::new(lang.tr("Penyimpanan:", "Storage:")).strong(),
+                                theme::ui_medium(
+                                    ctx,
+                                    lang.tr("Penyimpanan:", "Storage:"),
+                                    TYPE_META,
+                                )
+                                .color(palette.text_secondary),
                             );
-                            ui.label("Atomic JSON (%LOCALAPPDATA%\\RustNotes)");
+                            ui.label(
+                                theme::ui_mono("%LOCALAPPDATA%\\RustNotes", TYPE_META)
+                                    .color(palette.text_primary),
+                            );
                             ui.end_row();
 
-                            ui.label(RichText::new("Target OS:").strong());
-                            ui.label("Windows 10 / 11 64-bit (Native)");
+                            ui.label(
+                                theme::ui_medium(ctx, "Platform:", TYPE_META)
+                                    .color(palette.text_secondary),
+                            );
+                            ui.label(
+                                RichText::new("Windows 10 / 11 (x86_64 Native)")
+                                    .size(TYPE_META)
+                                    .color(palette.text_primary),
+                            );
                             ui.end_row();
 
-                            ui.label(RichText::new(lang.tr("Lisensi:", "License:")).strong());
-                            ui.label("MIT (Zero Web Runtime + PDFium BSD-3)");
+                            ui.label(
+                                theme::ui_medium(
+                                    ctx,
+                                    lang.tr("Lisensi:", "License:"),
+                                    TYPE_META,
+                                )
+                                .color(palette.text_secondary),
+                            );
+                            ui.label(
+                                RichText::new("MIT + PDFium BSD-3")
+                                    .size(TYPE_META)
+                                    .color(palette.text_primary),
+                            );
                             ui.end_row();
                         });
 
-                    ui.add_space(14.0);
+                    ui.add_space(SPACE_MD);
                     ui.separator();
-                    ui.add_space(8.0);
+                    ui.add_space(SPACE_SM);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(lang.tr("Tutup", "Close")).clicked() {
+                        if theme::primary_action_button(
+                            ui,
+                            &palette,
+                            lang.tr("Tutup", "Close"),
+                            84.0,
+                        )
+                        .clicked()
+                        {
                             self.show_about_modal = false;
                         }
                     });
@@ -326,7 +395,7 @@ mod tests {
         // 1. Awalnya About Modal tertutup di Library View dan belum dirender
         let out_closed = run_wide_frame(&ctx, |ctx| app.render_library_view(ctx));
         assert!(!app.show_about_modal);
-        assert!(find_rendered_text_rects(&out_closed.shapes, "ℹ️ Tentang RustNotes").is_empty());
+        assert!(find_rendered_text_rects(&out_closed.shapes, "Tentang RustNotes").is_empty());
         assert!(find_rendered_text_rects(&out_closed.shapes, "Format Berkas:").is_empty());
 
         // 2. Klik tombol About pada Library View harus mengaktifkan show_about_modal
@@ -340,7 +409,7 @@ mod tests {
         // 3. About Modal dirender tepat satu kali (tidak duplikat) saat aktif di Library View
         let out_open = run_wide_frame(&ctx, |ctx| app.render_library_view(ctx));
         assert_eq!(
-            find_rendered_text_rects(&out_open.shapes, "ℹ️ Tentang RustNotes").len(),
+            find_rendered_text_rects(&out_open.shapes, "Tentang RustNotes").len(),
             1
         );
         assert_eq!(
@@ -363,7 +432,7 @@ mod tests {
         app.show_about_modal = true;
         let out_reopened = run_wide_frame(&ctx, |ctx| app.render_library_view(ctx));
         assert_eq!(
-            find_rendered_text_rects(&out_reopened.shapes, "ℹ️ Tentang RustNotes").len(),
+            find_rendered_text_rects(&out_reopened.shapes, "Tentang RustNotes").len(),
             1
         );
         assert_eq!(
@@ -391,7 +460,7 @@ mod tests {
         assert_eq!(
             find_rendered_text_rects(
                 &out_shortcut.shapes,
-                "⌨ Pengaturan & Panduan Pintasan Keyboard",
+                "Pengaturan & Panduan Pintasan Keyboard",
             )
             .len(),
             1
@@ -408,7 +477,7 @@ mod tests {
             1
         );
         assert_eq!(
-            find_rendered_text_rects(&out_both.shapes, "⌨ Pengaturan & Panduan Pintasan Keyboard",)
+            find_rendered_text_rects(&out_both.shapes, "Pengaturan & Panduan Pintasan Keyboard",)
                 .len(),
             1
         );
@@ -439,7 +508,7 @@ mod tests {
         let _ = run_wide_frame(&ctx, |ctx| app.render_editor_view(ctx));
         let out_open = run_wide_frame(&ctx, |ctx| app.render_editor_view(ctx));
         assert_eq!(
-            find_rendered_text_rects(&out_open.shapes, "ℹ️ Tentang RustNotes").len(),
+            find_rendered_text_rects(&out_open.shapes, "Tentang RustNotes").len(),
             1
         );
         assert_eq!(

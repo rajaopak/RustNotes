@@ -127,7 +127,6 @@ impl eframe::App for RustNotesApp {
             let effective_kind = if self.is_read_only
                 || matches!(self.load_status, LoadStatus::CorruptedQuarantined { .. })
                 || matches!(self.toast_kind, ToastKind::Error)
-                || msg.contains('⚠')
             {
                 ToastKind::Error
             } else {

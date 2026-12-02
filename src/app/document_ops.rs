@@ -227,8 +227,10 @@ impl RustNotesApp {
             let result = save_notebook_to_dir(&storage_dir, nb);
             if let Err(e) = result {
                 eprintln!("[Storage] Force-save failed for {notebook_id}: {e}");
-                self.toast_message = Some(format!(
-                    "⚠ Gagal menyimpan notebook '{}'. Data mungkin belum tersimpan.",
+                let lang = self.settings.language;
+                self.set_toast_error(format!(
+                    "{} '{}' ({e})",
+                    lang.tr("Gagal menyimpan catatan", "Failed to save notebook"),
                     nb.title
                 ));
                 return false;
@@ -351,12 +353,17 @@ impl RustNotesApp {
         self.canvas_state.failed_texture_loads.clear();
         self.library = lib;
 
+        let lang = self.settings.language;
         if missing_assets_count > 0 {
-            self.toast_message = Some(format!(
-                "⚠ Library diimpor, namun {missing_assets_count} aset gambar/PDF tidak ditemukan di disk."
+            self.set_toast_warning(format!(
+                "{missing_assets_count} {}",
+                lang.tr(
+                    "aset gambar atau PDF tidak ditemukan saat impor cadangan",
+                    "image or PDF assets were missing during backup import"
+                )
             ));
         } else {
-            self.toast_message = Some("✅ Cadangan library berhasil diimpor.".to_string());
+            self.set_toast_success(lang.tr("Cadangan pustaka diimpor", "Library backup imported"));
         }
 
         Ok(())
@@ -452,6 +459,7 @@ impl RustNotesApp {
     /// Fase 7: Buka berkas eksternal (.rnote atau .zip) dari argumen baris perintah atau file dialog.
     pub fn open_external_file(&mut self, path: &std::path::Path) {
         let storage_dir = app_storage_dir();
+        let lang = self.settings.language;
         match crate::storage::import_notebook_from_rnote(&storage_dir, path) {
             Ok(nb) => {
                 let id = nb.id.clone();
@@ -463,13 +471,20 @@ impl RustNotesApp {
                 }
                 self.active_notebook_id = Some(id);
                 self.current_page_index = 0;
-                self.toast_message = Some(format!(
-                    "✅ Berkas catatan '{}' berhasil dibuka.",
+                self.set_toast_success(format!(
+                    "{} '{}'",
+                    lang.tr("Berkas dibuka:", "Opened file:"),
                     path.file_name().unwrap_or_default().to_string_lossy()
                 ));
             }
             Err(e) => {
-                self.toast_message = Some(format!("❌ Gagal membuka berkas catatan: {e}"));
+                self.set_toast_error(format!(
+                    "{}: {e}",
+                    lang.tr(
+                        "Gagal membuka berkas catatan",
+                        "Failed to open notebook file"
+                    )
+                ));
             }
         }
     }
@@ -678,6 +693,7 @@ impl RustNotesApp {
         page_idx: usize,
         target_pos: Option<Pos2>,
     ) -> bool {
+        let lang = self.settings.language;
         for attempt in 0..4 {
             if let Ok(mut clipboard) = arboard::Clipboard::new() {
                 // 1. Coba baca bitmap/image langsung dari clipboard
@@ -696,8 +712,10 @@ impl RustNotesApp {
                     {
                         let bytes = cursor.into_inner();
                         if self.insert_image_to_page(nb_idx, page_idx, &bytes, "png", target_pos) {
-                            self.toast_message =
-                                Some("✅ Gambar berhasil ditempel dari clipboard.".to_string());
+                            self.set_toast_success(lang.tr(
+                                "Gambar ditempel dari clipboard",
+                                "Image pasted from clipboard",
+                            ));
                             return true;
                         }
                     }
@@ -719,8 +737,9 @@ impl RustNotesApp {
                                 nb_idx, page_idx, &bytes, &ext_lower, target_pos,
                             )
                         {
-                            self.toast_message =
-                                Some("✅ Gambar berhasil ditempel dari berkas.".to_string());
+                            self.set_toast_success(
+                                lang.tr("Gambar ditempel dari berkas", "Image pasted from file"),
+                            );
                             return true;
                         }
                     }
@@ -743,8 +762,10 @@ impl RustNotesApp {
                                 nb_idx, page_idx, &bytes, &ext_lower, target_pos,
                             )
                         {
-                            self.toast_message =
-                                Some("✅ Gambar berhasil ditempel dari File Explorer.".to_string());
+                            self.set_toast_success(lang.tr(
+                                "Gambar ditempel dari File Explorer",
+                                "Image pasted from File Explorer",
+                            ));
                             return true;
                         }
                     }
@@ -760,6 +781,7 @@ impl RustNotesApp {
 
     // Fase 3: Import PDF sebagai notebook baru
     pub(crate) fn import_pdf_as_notebook(&mut self, pdf_path: &std::path::Path) -> bool {
+        let lang = self.settings.language;
         if let Ok(pdf_bytes) = std::fs::read(pdf_path) {
             let file_stem = pdf_path
                 .file_stem()
@@ -785,12 +807,17 @@ impl RustNotesApp {
                     }
                     self.active_notebook_id = Some(nb_id);
                     self.current_page_index = 0;
-                    self.toast_message =
-                        Some(format!("✅ Dokumen PDF '{file_stem}' berhasil diimpor."));
+                    self.set_toast_success(format!(
+                        "{} '{file_stem}'",
+                        lang.tr("Dokumen PDF diimpor:", "PDF imported:"),
+                    ));
                     return true;
                 }
                 Err(e) => {
-                    self.toast_message = Some(format!("⚠ Gagal mengimpor PDF: {e}"));
+                    self.set_toast_error(format!(
+                        "{}: {e}",
+                        lang.tr("Gagal mengimpor PDF", "Failed to import PDF"),
+                    ));
                 }
             }
         }
@@ -803,6 +830,7 @@ impl RustNotesApp {
         nb_idx: usize,
         pdf_path: &std::path::Path,
     ) -> bool {
+        let lang = self.settings.language;
         if let Ok(pdf_bytes) = std::fs::read(pdf_path) {
             let storage_dir = app_storage_dir();
             let nb_id = self.library.notebooks[nb_idx].id.clone();
@@ -820,12 +848,17 @@ impl RustNotesApp {
                     }
                     self.current_page_index = insert_pos;
                     self.mark_dirty(&nb_id);
-                    self.toast_message =
-                        Some(format!("✅ {count} halaman PDF berhasil disisipkan."));
+                    self.set_toast_success(format!(
+                        "{count} {}",
+                        lang.tr("halaman PDF disisipkan", "PDF pages inserted"),
+                    ));
                     return true;
                 }
                 Err(e) => {
-                    self.toast_message = Some(format!("⚠ Gagal mengimpor halaman PDF: {e}"));
+                    self.set_toast_error(format!(
+                        "{}: {e}",
+                        lang.tr("Gagal mengimpor halaman PDF", "Failed to import PDF pages"),
+                    ));
                 }
             }
         }

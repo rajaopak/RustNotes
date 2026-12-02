@@ -400,9 +400,10 @@ fn render_active_draft_and_lasso(
                     recognized.x + recognized.width,
                     recognized.y + recognized.height,
                 ));
-                let handle_stroke = Stroke::new(2.0_f32, Color32::from_rgb(0, 114, 206));
+                let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
+                let handle_stroke = Stroke::new(2.0_f32, palette.accent);
                 painter.circle(s_start, 6.5, Color32::WHITE, handle_stroke);
-                painter.circle_filled(s_start, 3.0, Color32::from_rgb(0, 114, 206));
+                painter.circle_filled(s_start, 3.0, palette.accent);
                 painter.circle(s_end, 6.0, Color32::WHITE, handle_stroke);
             }
         } else if let Some(pts) = &state.draft_stroke
@@ -451,9 +452,10 @@ fn render_active_draft_and_lasso(
                 if kind == ShapeKind::Line {
                     let s_start = page_to_screen(start);
                     let s_end = page_to_screen(curr);
-                    let handle_stroke = Stroke::new(2.0_f32, Color32::from_rgb(0, 114, 206));
+                    let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
+                    let handle_stroke = Stroke::new(2.0_f32, palette.accent);
                     painter.circle(s_start, 6.5, Color32::WHITE, handle_stroke);
-                    painter.circle_filled(s_start, 3.0, Color32::from_rgb(0, 114, 206));
+                    painter.circle_filled(s_start, 3.0, palette.accent);
                     painter.circle(s_end, 6.0, Color32::WHITE, handle_stroke);
                 }
             }
@@ -481,10 +483,9 @@ fn render_active_draft_and_lasso(
                 16.0,
             );
             if path.len() >= 2 {
-                let stroke = Stroke::new(
-                    (state.stroke_width * state.zoom).max(1.5),
-                    Color32::from_rgb(0, 114, 206),
-                );
+                let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
+                let stroke =
+                    Stroke::new((state.stroke_width * state.zoom).max(1.5), palette.accent);
                 for i in 0..path.len() - 1 {
                     let p1 = page_to_screen(path[i].to_pos2());
                     let p2 = page_to_screen(path[i + 1].to_pos2());
@@ -499,7 +500,7 @@ fn render_active_draft_and_lasso(
                 let p_r = page_to_screen(arrow[2].to_pos2());
                 painter.add(egui::Shape::convex_polygon(
                     vec![p_tip, p_l, p_r],
-                    Color32::from_rgb(0, 114, 206),
+                    palette.accent,
                     Stroke::NONE,
                 ));
             }
@@ -514,6 +515,7 @@ fn render_active_draft_and_lasso(
             Some(ResizeCorner::ConnectorStart | ResizeCorner::ConnectorEnd)
         )
     {
+        let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
         for obj in &page.objects {
             if let DrawObject::Shape { locked, .. } = obj
                 && !*locked
@@ -532,13 +534,18 @@ fn render_active_draft_and_lasso(
                         .is_some_and(|(_, _, pt)| pt.dist_sq(anchor) < 1.0);
 
                     if is_candidate {
-                        painter.circle_filled(s_pt, 7.0, Color32::from_rgb(40, 167, 69));
+                        painter.circle_filled(s_pt, 7.0, palette.success);
                         painter.circle_stroke(s_pt, 9.0, Stroke::new(2.0_f32, Color32::WHITE));
                     } else {
                         painter.circle_filled(
                             s_pt,
                             4.5,
-                            Color32::from_rgba_unmultiplied(0, 114, 206, 160),
+                            Color32::from_rgba_unmultiplied(
+                                palette.accent.r(),
+                                palette.accent.g(),
+                                palette.accent.b(),
+                                170,
+                            ),
                         );
                         painter.circle_stroke(s_pt, 4.5, Stroke::new(1.2_f32, Color32::WHITE));
                     }
@@ -549,7 +556,8 @@ fn render_active_draft_and_lasso(
 
     // 5. Render Active Lasso Loop (hanya pada halaman tempat Lasso sedang ditarik)
     if state.active_stroke_page_id.as_deref() == Some(&page.id) && state.lasso_points.len() > 1 {
-        let stroke = Stroke::new(1.5_f32, Color32::from_rgb(0, 114, 206));
+        let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
+        let stroke = Stroke::new(1.5_f32, palette.accent);
         for i in 1..state.lasso_points.len() {
             let p1 = page_to_screen(state.lasso_points[i - 1]);
             let p2 = page_to_screen(state.lasso_points[i]);
@@ -558,8 +566,15 @@ fn render_active_draft_and_lasso(
         if state.lasso_points.len() > 2 {
             let p_last = page_to_screen(*state.lasso_points.last().unwrap());
             let p_first = page_to_screen(state.lasso_points[0]);
-            let close_stroke =
-                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 114, 206, 95));
+            let close_stroke = Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(
+                    palette.accent.r(),
+                    palette.accent.g(),
+                    palette.accent.b(),
+                    95,
+                ),
+            );
             painter.line_segment([p_last, p_first], close_stroke);
         }
     }
@@ -573,23 +588,56 @@ fn render_canvas_context_menu(
     click_page_p: Pos2,
     has_selection_on_this_page: bool,
 ) {
+    use crate::app::icons::{self, Icon};
+    use crate::app::theme::{SPACE_XS, TYPE_META, UiPalette};
     use crate::model::ShortcutAction;
+
     response.context_menu(|ui| {
+        let lang = state.language;
+        let palette = UiPalette::from_visuals(ui.visuals());
+        ui.set_min_width(216.0);
+        ui.spacing_mut().item_spacing.y = SPACE_XS;
+
         if has_selection_on_this_page {
             let count = page
                 .objects
                 .iter()
                 .filter(|o| state.selected_ids.contains(&o.id().to_string()))
                 .count();
-            ui.label(format!("{} objek dipilih", count));
+            ui.label(
+                egui::RichText::new(format!(
+                    "{count} {}",
+                    lang.tr("objek dipilih", "objects selected")
+                ))
+                .size(TYPE_META)
+                .color(palette.text_muted),
+            );
             ui.separator();
             let copy_key = state.shortcuts.get(ShortcutAction::Copy).display_string();
-            if ui.button(format!("📋 Salin ({copy_key})")).clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::Copy,
+                &format!("{} ({copy_key})", lang.tr("Salin", "Copy")),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.copy_selected(&page.objects);
                 ui.close_menu();
             }
             let cut_key = state.shortcuts.get(ShortcutAction::Cut).display_string();
-            if ui.button(format!("✂ Potong ({cut_key})")).clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::Scissors,
+                &format!("{} ({cut_key})", lang.tr("Potong", "Cut")),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.cut_selected(page);
                 ui.close_menu();
             }
@@ -597,12 +645,30 @@ fn render_canvas_context_menu(
                 .shortcuts
                 .get(ShortcutAction::Duplicate)
                 .display_string();
-            if ui.button(format!("📄 Gandakan ({dup_key})")).clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::FilePlus,
+                &format!("{} ({dup_key})", lang.tr("Gandakan", "Duplicate")),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.duplicate_selected(page);
                 ui.close_menu();
             }
             let del_key = state.shortcuts.get(ShortcutAction::Delete).display_string();
-            if ui.button(format!("🗑 Hapus ({del_key})")).clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::Trash,
+                &format!("{} ({del_key})", lang.tr("Hapus", "Delete")),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.delete_selected(page);
                 ui.close_menu();
             }
@@ -612,39 +678,88 @@ fn render_canvas_context_menu(
                 .shortcuts
                 .get(ShortcutAction::ToggleLock)
                 .display_string();
-            let lock_label = if is_locked {
-                format!("🔓 Buka Kunci ({lock_key})")
+            let (lock_icon, lock_label) = if is_locked {
+                (
+                    Icon::Unlock,
+                    format!("{} ({lock_key})", lang.tr("Buka Kunci", "Unlock")),
+                )
             } else {
-                format!("🔒 Kunci Objek ({lock_key})")
+                (
+                    Icon::Lock,
+                    format!("{} ({lock_key})", lang.tr("Kunci Objek", "Lock")),
+                )
             };
-            if ui.button(lock_label).clicked() {
+            if icons::icon_text_button(ui, &palette, lock_icon, &lock_label, false, 208.0).clicked()
+            {
                 state.toggle_lock_selected(page);
                 ui.close_menu();
             }
             ui.separator();
-            if ui.button("🔄 Balik Horizontal").clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::FlipH,
+                lang.tr("Balik Horizontal", "Flip Horizontal"),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.flip_selected_horizontal(page);
                 ui.close_menu();
             }
-            if ui.button("🔃 Balik Vertikal").clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::FlipV,
+                lang.tr("Balik Vertikal", "Flip Vertical"),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.flip_selected_vertical(page);
                 ui.close_menu();
             }
             ui.separator();
-            if ui.button("⬆ Pindah ke Depan").clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::LayersFront,
+                lang.tr("Pindah ke Depan", "Bring to Front"),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.bring_selected_to_front(page);
                 ui.close_menu();
             }
-            if ui.button("⬇ Pindah ke Belakang").clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::LayersBack,
+                lang.tr("Pindah ke Belakang", "Send to Back"),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.send_selected_to_back(page);
                 ui.close_menu();
             }
         } else {
             if !state.object_clipboard.is_empty() {
                 let paste_key = state.shortcuts.get(ShortcutAction::Paste).display_string();
-                if ui
-                    .button(format!("📋 Tempel Objek ({paste_key})"))
-                    .clicked()
+                if icons::icon_text_button(
+                    ui,
+                    &palette,
+                    Icon::Clipboard,
+                    &format!("{} ({paste_key})", lang.tr("Tempel Objek", "Paste Objects")),
+                    false,
+                    208.0,
+                )
+                .clicked()
                 {
                     state.paste_clipboard(page, Some(click_page_p));
                     state.last_interacted_page_id = Some(page.id.clone());
@@ -652,7 +767,16 @@ fn render_canvas_context_menu(
                 }
                 ui.separator();
             }
-            if ui.button("🖼 Tempel Gambar dari Clipboard").clicked() {
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::Image,
+                lang.tr("Tempel Gambar dari Clipboard", "Paste Image from Clipboard"),
+                false,
+                208.0,
+            )
+            .clicked()
+            {
                 state.request_paste_image = Some((page.id.clone(), click_page_p));
                 state.last_interacted_page_id = Some(page.id.clone());
                 ui.close_menu();
@@ -662,9 +786,18 @@ fn render_canvas_context_menu(
                 .shortcuts
                 .get(ShortcutAction::SelectAll)
                 .display_string();
-            if ui
-                .button(format!("Pilih Semua ({select_all_key})"))
-                .clicked()
+            if icons::icon_text_button(
+                ui,
+                &palette,
+                Icon::CheckSquare,
+                &format!(
+                    "{} ({select_all_key})",
+                    lang.tr("Pilih Semua", "Select All")
+                ),
+                false,
+                208.0,
+            )
+            .clicked()
             {
                 state.selected_ids = page.objects.iter().map(|o| o.id().to_string()).collect();
                 ui.close_menu();

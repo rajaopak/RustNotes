@@ -1600,7 +1600,7 @@ mod tests {
         step_editor(&mut app, &ctx, vec![]);
 
         let floating_search_pos = ctx
-            .memory(|m| m.area_rect(egui::Id::new("🔍 Cari di Dokumen")))
+            .memory(|m| m.area_rect(egui::Id::new("rustnotes_in_doc_search_modal")))
             .expect("Floating search window area must be registered")
             .center();
         let uncovered_canvas_pos = Pos2::new(400.0, 400.0);

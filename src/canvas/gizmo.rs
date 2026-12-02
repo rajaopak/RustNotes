@@ -194,21 +194,30 @@ pub fn render_selection_gizmo(
     page_to_screen: impl Fn(Pos2) -> Pos2,
     screen_to_page: impl Fn(Pos2) -> Pos2,
 ) {
+    let palette = crate::app::theme::UiPalette::from_visuals(ui.visuals());
+    let accent = palette.accent;
+    let lang = state.language;
+
     if let Some((conn_id, Some(poly))) = &sel.single_connector {
         let is_conn_locked = page
             .objects
             .iter()
             .any(|o| o.id() == conn_id && o.is_locked());
         let handle_stroke = if is_conn_locked {
-            Stroke::new(2.0_f32, Color32::from_rgb(140, 150, 165))
+            Stroke::new(2.0_f32, palette.text_muted)
         } else {
-            Stroke::new(2.0_f32, Color32::from_rgb(0, 114, 206))
+            Stroke::new(2.0_f32, accent)
         };
 
         let highlight_col = if is_conn_locked {
-            Color32::from_rgba_unmultiplied(140, 150, 165, 50)
+            Color32::from_rgba_unmultiplied(
+                palette.text_muted.r(),
+                palette.text_muted.g(),
+                palette.text_muted.b(),
+                50,
+            )
         } else {
-            Color32::from_rgba_unmultiplied(0, 114, 206, 50)
+            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 50)
         };
         for i in 0..poly.len() - 1 {
             let p1 = page_to_screen(poly[i].to_pos2());
@@ -217,21 +226,20 @@ pub fn render_selection_gizmo(
         }
 
         if is_conn_locked {
-            // Task 10.1: Visual lock badge 🔒 di titik tengah connector
             let mid_idx = poly.len() / 2;
             let lock_pos = page_to_screen(poly[mid_idx].to_pos2());
             painter.circle(
                 lock_pos,
                 11.0,
-                Color32::WHITE,
-                Stroke::new(1.8_f32, Color32::from_rgb(140, 150, 165)),
+                palette.bg_elevated,
+                Stroke::new(1.5_f32, palette.danger),
             );
-            painter.text(
+            crate::app::icons::paint_icon(
+                painter,
                 lock_pos,
-                egui::Align2::CENTER_CENTER,
-                "🔒",
-                egui::FontId::proportional(12.0),
-                Color32::from_rgb(90, 100, 115),
+                12.0,
+                palette.danger,
+                crate::app::icons::Icon::Lock,
             );
             if let Some(pos) = pointer_pos
                 && (pos - lock_pos).length() <= 14.0
@@ -241,7 +249,10 @@ pub fn render_selection_gizmo(
                     ui.layer_id(),
                     egui::Id::new("locked_conn_badge_tooltip"),
                     |ui| {
-                        ui.label("🔒 Terkunci: Connector tidak dapat digeser atau diubah titik jalurnya. Tekan Ctrl+L atau gunakan toolbar untuk membuka kunci.");
+                        ui.label(lang.tr(
+                            "Konektor terkunci. Tekan Ctrl+L atau gunakan bilah alat untuk membuka",
+                            "Connector locked. Press Ctrl+L or use toolbar to unlock",
+                        ));
                     },
                 );
             }
@@ -249,28 +260,30 @@ pub fn render_selection_gizmo(
             // Start Handle di poly[0]
             let s_start = page_to_screen(poly[0].to_pos2());
             painter.circle(s_start, 6.5, Color32::WHITE, handle_stroke);
-            painter.circle_filled(s_start, 3.0, Color32::from_rgb(0, 114, 206));
+            painter.circle_filled(s_start, 3.0, accent);
 
             // End Handle di poly[last]
             let s_end = page_to_screen(poly[poly.len() - 1].to_pos2());
             painter.circle(s_end, 6.5, Color32::WHITE, handle_stroke);
-            painter.circle_filled(s_end, 3.0, Color32::from_rgb(0, 114, 206));
+            painter.circle_filled(s_end, 3.0, accent);
 
             // Waypoint handles di titik tikungan (Task 8.1, 8.3)
             for pt in poly.iter().take(poly.len() - 1).skip(1) {
                 let s_cp = page_to_screen(pt.to_pos2());
                 painter.circle(s_cp, 5.0, Color32::WHITE, handle_stroke);
-                painter.circle_filled(s_cp, 2.5, Color32::from_rgb(0, 114, 206));
+                painter.circle_filled(s_cp, 2.5, accent);
             }
 
             // Midpoint ghost handles untuk menambah tikungan baru (Task 8.1, 8.2)
-            let mid_stroke =
-                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(0, 114, 206, 180));
+            let mid_stroke = Stroke::new(
+                1.2_f32,
+                Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 180),
+            );
             for i in 0..poly.len() - 1 {
                 let mid = (poly[i] + poly[i + 1]) * 0.5;
                 let s_mid = page_to_screen(mid.to_pos2());
                 painter.circle(s_mid, 4.0, Color32::WHITE, mid_stroke);
-                painter.circle_filled(s_mid, 1.5, Color32::from_rgb(0, 114, 206));
+                painter.circle_filled(s_mid, 1.5, accent);
             }
 
             // Task 8.1 & 8.3: Tooltip & kursor pada handle connector saat hover
@@ -289,7 +302,10 @@ pub fn render_selection_gizmo(
                         ui.layer_id(),
                         egui::Id::new("connector_mid_tooltip"),
                         |ui| {
-                            ui.label("Tambah Tikungan: Seret untuk menambah titik kontrol baru.");
+                            ui.label(lang.tr(
+                                "Seret untuk menambah titik kontrol baru",
+                                "Drag to add a control point",
+                            ));
                         },
                     );
                 } else if let Some(target) =
@@ -304,7 +320,10 @@ pub fn render_selection_gizmo(
                                 ui.layer_id(),
                                 egui::Id::new("connector_end_tooltip"),
                                 |ui| {
-                                    ui.label("Ujung Connector: Seret untuk menyambung atau melepas titik sambung.");
+                                    ui.label(lang.tr(
+                                        "Seret ujung untuk menyambung atau melepas jangkar",
+                                        "Drag endpoint to attach or detach anchor",
+                                    ));
                                 },
                             );
                         }
@@ -433,37 +452,12 @@ pub fn render_selection_gizmo(
             None
         };
 
-        if sel.all_locked {
-            // Task 10.1: Visual lock badge 🔒 di sudut kanan-atas bounding box
-            let lock_badge_pos = s_ne + Vec2::new(10.0, -10.0);
-            painter.circle(
-                lock_badge_pos,
-                11.0,
-                Color32::WHITE,
-                Stroke::new(1.8_f32, Color32::from_rgb(140, 150, 165)),
-            );
-            painter.text(
-                lock_badge_pos,
-                egui::Align2::CENTER_CENTER,
-                "🔒",
-                egui::FontId::proportional(12.0),
-                Color32::from_rgb(90, 100, 115),
-            );
-            if let Some(pos) = pointer_pos
-                && (pos - lock_badge_pos).length() <= 14.0
-            {
-                egui::show_tooltip(
-                    ui.ctx(),
-                    ui.layer_id(),
-                    egui::Id::new("locked_shape_badge_tooltip"),
-                    |ui| {
-                        ui.label("🔒 Terkunci: Bentuk tidak dapat digeser atau diubah ukurannya. Tekan Ctrl+L atau gunakan toolbar untuk membuka kunci.");
-                    },
-                );
-            }
-        } else {
-            let accent = Color32::from_rgb(0, 114, 206);
+        if !sel.all_locked {
             let corner_stroke = Stroke::new(2.0_f32, accent);
+            let accent_halo_active =
+                Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 65);
+            let accent_halo_hover =
+                Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 45);
 
             // 4 Corner handles: Lingkaran dengan efek halo hover & aktif agar sangat interaktif
             for (kind, pos) in [
@@ -475,21 +469,18 @@ pub fn render_selection_gizmo(
                 let is_active = active_handle_kind == Some(kind);
                 let is_hovered = hovered_handle_kind == Some(kind);
                 if is_active {
-                    painter.circle_filled(
+                    painter.circle_filled(pos, 10.5, accent_halo_active);
+                    painter.circle(
                         pos,
-                        10.5,
-                        Color32::from_rgba_unmultiplied(0, 114, 206, 65),
+                        7.2,
+                        accent,
+                        Stroke::new(2.0_f32, palette.text_on_accent),
                     );
-                    painter.circle(pos, 7.2, accent, Stroke::new(2.0_f32, Color32::WHITE));
                 } else if is_hovered {
-                    painter.circle_filled(
-                        pos,
-                        10.0,
-                        Color32::from_rgba_unmultiplied(0, 114, 206, 45),
-                    );
-                    painter.circle(pos, 7.2, Color32::WHITE, Stroke::new(2.4_f32, accent));
+                    painter.circle_filled(pos, 10.0, accent_halo_hover);
+                    painter.circle(pos, 7.2, palette.bg_elevated, Stroke::new(2.4_f32, accent));
                 } else {
-                    painter.circle(pos, 6.0, Color32::WHITE, corner_stroke);
+                    painter.circle(pos, 6.0, palette.bg_elevated, corner_stroke);
                 }
             }
 
@@ -506,28 +497,28 @@ pub fn render_selection_gizmo(
                     painter.rect_filled(
                         Rect::from_center_size(pos, Vec2::splat(15.0)),
                         3.0,
-                        Color32::from_rgba_unmultiplied(0, 114, 206, 65),
+                        accent_halo_active,
                     );
                     let edge_rect = Rect::from_center_size(pos, Vec2::splat(11.0));
                     painter.rect_filled(edge_rect, 2.0, accent);
                     painter.rect_stroke(
                         edge_rect,
                         2.0,
-                        Stroke::new(1.5_f32, Color32::WHITE),
+                        Stroke::new(1.5_f32, palette.text_on_accent),
                         egui::StrokeKind::Outside,
                     );
                 } else if is_hovered {
                     painter.rect_filled(
                         Rect::from_center_size(pos, Vec2::splat(14.0)),
                         2.5,
-                        Color32::from_rgba_unmultiplied(0, 114, 206, 45),
+                        accent_halo_hover,
                     );
                     let edge_rect = Rect::from_center_size(pos, Vec2::splat(10.5));
                     painter.rect_filled(edge_rect, 1.5, accent);
                     painter.rect_stroke(
                         edge_rect,
                         1.5,
-                        Stroke::new(1.3_f32, Color32::WHITE),
+                        Stroke::new(1.3_f32, palette.text_on_accent),
                         egui::StrokeKind::Outside,
                     );
                 } else {
@@ -536,13 +527,13 @@ pub fn render_selection_gizmo(
                     painter.rect_stroke(
                         edge_rect,
                         1.5,
-                        Stroke::new(1.0_f32, Color32::WHITE),
+                        Stroke::new(1.0_f32, palette.text_on_accent),
                         egui::StrokeKind::Outside,
                     );
                 }
             }
 
-            // 1 Rotation handle: Lingkaran putih menonjol di atas dengan ⟳
+            // 1 Rotation handle: Lingkaran menonjol di atas dengan ikon vector RotateCw
             painter.line_segment([s_n, s_rot], corner_stroke);
             let rot_active = active_handle_kind == Some(TransformHandleKind::Rotation);
             let rot_hover = hovered_handle_kind == Some(TransformHandleKind::Rotation);
@@ -550,25 +541,37 @@ pub fn render_selection_gizmo(
                 painter.circle_filled(
                     s_rot,
                     11.5,
-                    Color32::from_rgba_unmultiplied(0, 114, 206, if rot_active { 65 } else { 45 }),
+                    if rot_active {
+                        accent_halo_active
+                    } else {
+                        accent_halo_hover
+                    },
                 );
             }
             painter.circle(
                 s_rot,
                 if rot_active || rot_hover { 8.5 } else { 7.5 },
-                if rot_active { accent } else { Color32::WHITE },
                 if rot_active {
-                    Stroke::new(2.0_f32, Color32::WHITE)
+                    accent
+                } else {
+                    palette.bg_elevated
+                },
+                if rot_active {
+                    Stroke::new(2.0_f32, palette.text_on_accent)
                 } else {
                     corner_stroke
                 },
             );
-            painter.text(
+            crate::app::icons::paint_icon(
+                painter,
                 s_rot,
-                egui::Align2::CENTER_CENTER,
-                "⟳",
-                egui::FontId::proportional(11.0),
-                if rot_active { Color32::WHITE } else { accent },
+                10.0,
+                if rot_active {
+                    palette.text_on_accent
+                } else {
+                    accent
+                },
+                crate::app::icons::Icon::RotateCw,
             );
         }
 
@@ -629,18 +632,20 @@ pub fn render_selection_gizmo(
                         .clamp(canvas_rect.left() + 48.0, canvas_rect.right() - 48.0),
                     (s_sw.y.max(s_se.y) + 22.0).min(canvas_rect.bottom() - 18.0),
                 );
-                let pill_rect = Rect::from_center_size(bottom_anchor, Vec2::new(82.0, 22.0));
-                painter.rect_filled(
+                let pill_rect = Rect::from_center_size(bottom_anchor, Vec2::new(84.0, 22.0));
+                painter.rect(
                     pill_rect,
                     6.0,
-                    Color32::from_rgba_unmultiplied(24, 26, 32, 225),
+                    palette.bg_elevated,
+                    Stroke::new(1.0_f32, palette.border_subtle),
+                    egui::StrokeKind::Outside,
                 );
                 painter.text(
                     pill_rect.center(),
                     egui::Align2::CENTER_CENTER,
                     label,
-                    egui::FontId::proportional(11.5),
-                    Color32::WHITE,
+                    egui::FontId::monospace(11.0),
+                    palette.text_primary,
                 );
             }
         }
@@ -708,17 +713,38 @@ pub fn render_selection_gizmo(
             }
         }
 
-        // Locked Badge bila ada objek terkunci yang sedang dipilih
+        // Locked Badge tunggal bila ada objek terkunci yang sedang dipilih
         if sel.any_locked {
             let lock_pos = s_ne + Vec2::new(12.0, -12.0);
-            painter.circle_filled(lock_pos, 9.0, Color32::from_rgb(220, 53, 69));
-            painter.text(
+            painter.circle(
                 lock_pos,
-                egui::Align2::CENTER_CENTER,
-                "🔒",
-                egui::FontId::proportional(11.0),
-                Color32::WHITE,
+                11.0,
+                palette.bg_elevated,
+                Stroke::new(1.5_f32, palette.danger),
             );
+            crate::app::icons::paint_icon(
+                painter,
+                lock_pos,
+                12.0,
+                palette.danger,
+                crate::app::icons::Icon::Lock,
+            );
+            if let Some(pos) = pointer_pos
+                && (pos - lock_pos).length() <= 14.0
+            {
+                egui::show_tooltip(
+                    ui.ctx(),
+                    ui.layer_id(),
+                    egui::Id::new("locked_shape_badge_tooltip"),
+                    |ui| {
+                        let msg = lang.tr(
+                            "Terkunci: Tidak dapat digeser atau diubah ukurannya. Tekan Ctrl+L atau gunakan toolbar untuk membuka kunci",
+                            "Locked: Cannot move or resize. Press Ctrl+L or use toolbar to unlock",
+                        );
+                        ui.label(msg);
+                    },
+                );
+            }
         }
 
         // Sembunyikan toolbar mengambang saat sedang menyeret/me-resize agar fokus tetap pada kursor
@@ -768,43 +794,44 @@ pub fn render_selection_gizmo(
 
         // Task 9.1: Visual feedback 4 titik tepi (Quick Diagramming edge dots)
         if let Some((_source_id, dots)) = &sel.single_shape_quick_dots {
-            let dot_stroke = Stroke::new(1.8_f32, Color32::from_rgb(0, 114, 206));
+            let dot_stroke = Stroke::new(1.8_f32, accent);
+            let accent_halo =
+                Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 40);
             let hover_p = pointer_pos.map(&screen_to_page);
             for &(site, dpos, _) in dots {
                 let s_dot = page_to_screen(dpos);
                 let is_hovered = hover_p.is_some_and(|p| (p - dpos).length() <= 14.0 / state.zoom);
 
                 if is_hovered {
-                    painter.circle(
-                        s_dot,
-                        10.0,
-                        Color32::from_rgba_unmultiplied(0, 114, 206, 40),
-                        Stroke::NONE,
-                    );
+                    painter.circle(s_dot, 10.0, accent_halo, Stroke::NONE);
                     painter.circle(
                         s_dot,
                         8.5,
-                        Color32::from_rgb(230, 242, 251),
-                        Stroke::new(2.2_f32, Color32::from_rgb(0, 114, 206)),
+                        palette.accent_soft_bg,
+                        Stroke::new(2.2_f32, accent),
                     );
-                    painter.text(
+                    crate::app::icons::paint_icon(
+                        painter,
                         s_dot,
-                        egui::Align2::CENTER_CENTER,
-                        "+",
-                        egui::FontId::proportional(12.0),
-                        Color32::from_rgb(0, 114, 206),
+                        10.0,
+                        accent,
+                        crate::app::icons::Icon::Plus,
                     );
                     egui::show_tooltip(
                         ui.ctx(),
                         ui.layer_id(),
                         egui::Id::new(format!("quick_diagram_tooltip_{:?}", site)),
                         |ui| {
-                            ui.label("Quick Diagramming: Ketuk untuk membuat bentuk terhubung. Seret untuk menarik konektor.");
+                            let msg = lang.tr(
+                                "Diagram Cepat: Ketuk untuk membuat bentuk terhubung, seret untuk menarik konektor",
+                                "Quick Diagram: Click to add connected shape, drag to draw connector",
+                            );
+                            ui.label(msg);
                         },
                     );
                 } else {
-                    painter.circle(s_dot, 7.0, Color32::WHITE, dot_stroke);
-                    painter.circle_filled(s_dot, 2.5, Color32::from_rgb(0, 114, 206));
+                    painter.circle(s_dot, 7.0, palette.bg_elevated, dot_stroke);
+                    painter.circle_filled(s_dot, 2.5, accent);
                 }
             }
         }
