@@ -1576,3 +1576,41 @@ fn test_streaming_save_notebook_roundtrip_and_previous_backup() {
     assert_eq!(prev.title, "Streaming NB");
     assert_eq!(prev.pages.len(), 1);
 }
+
+#[test]
+fn test_cover_thumbnail_save_and_load_preserves_orientation_and_320px_bound() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+
+    // Landscape 16:9 notebook
+    let mut wide_nb = Notebook::new("Wide Slide", PageTemplate::Grid, Color32::DARK_BLUE);
+    wide_nb.pages[0].width = 960.0;
+    wide_nb.pages[0].height = 540.0;
+    save_notebook_to_dir(dir, &wide_nb).unwrap();
+
+    let wide_bytes = load_cover_thumbnail_bytes(dir, &wide_nb.id)
+        .expect("save_notebook_to_dir must generate cover_thumb.png for landscape notebook");
+    let wide_img = image::load_from_memory(&wide_bytes).expect("decode wide cover_thumb.png");
+    assert!(wide_img.width() <= COVER_THUMB_MAX_SIDE);
+    assert!(wide_img.height() <= COVER_THUMB_MAX_SIDE);
+    assert!(
+        wide_img.width() > wide_img.height(),
+        "Landscape page must yield width > height thumbnail"
+    );
+
+    // Portrait A4 notebook
+    let mut tall_nb = Notebook::new("Tall A4", PageTemplate::Ruled, Color32::WHITE);
+    tall_nb.pages[0].width = 595.0;
+    tall_nb.pages[0].height = 842.0;
+    save_cover_thumbnail_to_dir(dir, &tall_nb).unwrap();
+
+    let tall_bytes = load_cover_thumbnail_bytes(dir, &tall_nb.id)
+        .expect("save_cover_thumbnail_to_dir must write cover_thumb.png");
+    let tall_img = image::load_from_memory(&tall_bytes).expect("decode tall cover_thumb.png");
+    assert!(tall_img.width() <= COVER_THUMB_MAX_SIDE);
+    assert!(tall_img.height() <= COVER_THUMB_MAX_SIDE);
+    assert!(
+        tall_img.height() > tall_img.width(),
+        "Portrait page must yield height > width thumbnail"
+    );
+}

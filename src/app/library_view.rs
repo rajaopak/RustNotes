@@ -1,4 +1,6 @@
-use super::cover::{draw_rustnotes_cover, fit_title_to_width};
+use super::cover::{
+    compute_page_preview_rect, draw_page_preview_card, fit_title_to_width, page_preview_inner_slot,
+};
 use super::icons::{
     Icon, icon_button, icon_text_button, paint_empty_state_illustration, paint_icon,
 };
@@ -111,6 +113,7 @@ impl RustNotesApp {
         if !self.open_notebook_ids.contains(&new_id) {
             self.open_notebook_ids.push(new_id.clone());
         }
+        self.release_cover_thumb_cache();
         self.active_notebook_id = Some(new_id);
         self.current_page_index = 0;
     }
@@ -491,6 +494,7 @@ impl RustNotesApp {
                     } else if let Some(id) = reopen_id
                         && self.ensure_notebook_loaded(&id)
                     {
+                        self.release_cover_thumb_cache();
                         self.active_notebook_id = Some(id);
                         self.current_page_index = 0;
                     }
@@ -2033,15 +2037,48 @@ impl RustNotesApp {
                             LibraryViewStyle::Grid => {
                                 let gap_x = SPACE_LG;
                                 let metrics = compute_responsive_grid(
-                                    avail_w, 0.0, gap_x, 120.0, 136.0, 164.0, 1.29,
+                                    avail_w, 0.0, gap_x, 132.0, 152.0, 184.0, 1.24,
                                 );
+                                let mut allow_backfill = true;
+                                let mut needs_more_backfill = false;
 
                                 for row in notebooks_to_show.chunks(metrics.cols) {
                                     ui.horizontal_top(|ui| {
                                         ui.spacing_mut().item_spacing.x = gap_x;
                                         for (orig_idx, snippet) in row {
-                                            let note = &self.library.notebooks[*orig_idx];
-                                            let nb_id = note.id.clone();
+                                            let (
+                                                nb_id,
+                                                nb_title,
+                                                nb_trashed,
+                                                nb_favorite,
+                                                page_count,
+                                                first_page_dims,
+                                                paper_color_hint,
+                                            ) = {
+                                                let note = &self.library.notebooks[*orig_idx];
+                                                let dims = Self::notebook_first_page_size_from_map(
+                                                    &self.lazy_notebook_metas,
+                                                    note,
+                                                );
+                                                let page_count = Self::notebook_page_count_from_map(
+                                                    &self.lazy_notebook_metas,
+                                                    note,
+                                                );
+                                                let paper_col = note
+                                                    .pages
+                                                    .first()
+                                                    .map(|p| p.paper_color.to_color32())
+                                                    .unwrap_or(Color32::from_rgb(252, 250, 245));
+                                                (
+                                                    note.id.clone(),
+                                                    note.title.clone(),
+                                                    note.trashed,
+                                                    note.favorite,
+                                                    page_count,
+                                                    dims,
+                                                    paper_col,
+                                                )
+                                            };
                                             let is_selected =
                                                 self.library_selected_ids.contains(&nb_id);
                                             let is_being_dragged =
@@ -2063,7 +2100,7 @@ impl RustNotesApp {
                                                     Sense::click_and_drag(),
                                                 );
 
-                                                if resp.drag_started() && !note.trashed {
+                                                if resp.drag_started() && !nb_trashed {
                                                     let ids = if is_selected
                                                         && !self.library_selected_ids.is_empty()
                                                     {
@@ -2082,8 +2119,41 @@ impl RustNotesApp {
                                                     .clip_rect()
                                                     .expand(200.0)
                                                     .intersects(rect);
+                                                let thumb = if is_card_visible {
+                                                    let t = self.get_or_load_cover_thumb(
+                                                        ctx,
+                                                        &nb_id,
+                                                        &mut allow_backfill,
+                                                    );
+                                                    if t.is_none()
+                                                        && !self.cover_thumb_missing.contains(&nb_id)
+                                                        && !allow_backfill
+                                                    {
+                                                        needs_more_backfill = true;
+                                                    }
+                                                    t
+                                                } else {
+                                                    None
+                                                };
+
+                                                let (page_w, page_h) = first_page_dims
+                                                    .or_else(|| {
+                                                        thumb.as_ref().map(|t| {
+                                                            let s = t.size_vec2();
+                                                            (s.x, s.y)
+                                                        })
+                                                    })
+                                                    .unwrap_or((595.0, 842.0));
+                                                let inner_slot =
+                                                    page_preview_inner_slot(rect, page_count);
+                                                let preview_rect = compute_page_preview_rect(
+                                                    inner_slot, page_w, page_h,
+                                                );
                                                 let fav_rect = Rect::from_min_size(
-                                                    rect.left_bottom() + Vec2::new(16.0, -30.0),
+                                                    Pos2::new(
+                                                        preview_rect.right() - 28.0,
+                                                        preview_rect.top() + 4.0,
+                                                    ),
                                                     Vec2::splat(24.0),
                                                 );
                                                 let ptr_pos = ctx.input(|i| i.pointer.hover_pos());
@@ -2095,24 +2165,22 @@ impl RustNotesApp {
 
                                                 if is_card_visible {
                                                     let painter = ui.painter_at(rect);
-                                                    draw_rustnotes_cover(
+                                                    let drawn_rect = draw_page_preview_card(
                                                         &painter,
                                                         rect,
-                                                        &note.title,
-                                                        note.cover_color.to_color32(),
-                                                        note.favorite,
+                                                        page_w,
+                                                        page_h,
+                                                        page_count,
+                                                        thumb.as_ref(),
+                                                        paper_color_hint,
+                                                        palette.is_dark,
                                                     );
 
-                                                    let cover_rounding = CornerRadius {
-                                                        nw: 2,
-                                                        ne: 10,
-                                                        se: 10,
-                                                        sw: 2,
-                                                    };
+                                                    let preview_rounding = CornerRadius::same(6);
                                                     if is_being_dragged {
                                                         painter.rect_filled(
-                                                            rect,
-                                                            cover_rounding,
+                                                            drawn_rect,
+                                                            preview_rounding,
                                                             Color32::from_rgba_unmultiplied(
                                                                 0, 0, 0, 90,
                                                             ),
@@ -2121,8 +2189,8 @@ impl RustNotesApp {
 
                                                     if is_selected {
                                                         painter.rect_stroke(
-                                                            rect,
-                                                            cover_rounding,
+                                                            drawn_rect,
+                                                            preview_rounding,
                                                             Stroke::new(2.0_f32, palette.accent),
                                                             StrokeKind::Inside,
                                                         );
@@ -2131,8 +2199,8 @@ impl RustNotesApp {
                                                     // Selection Checkbox Badge
                                                     if self.library_select_mode || is_selected {
                                                         let cb_rect = Rect::from_min_size(
-                                                            rect.left_top()
-                                                                + Vec2::new(16.0, SPACE_SM),
+                                                            drawn_rect.left_top()
+                                                                + Vec2::new(6.0, 6.0),
                                                             Vec2::splat(20.0),
                                                         );
                                                         painter.rect_filled(
@@ -2163,27 +2231,27 @@ impl RustNotesApp {
                                                         }
                                                     }
 
-                                                    if card_hovered
-                                                        && !note.trashed
+                                                    if (nb_favorite || card_hovered)
+                                                        && !nb_trashed
                                                         && !self.library_select_mode
                                                     {
                                                         painter.rect_filled(
                                                             fav_rect,
                                                             RADIUS_SM,
                                                             Color32::from_rgba_unmultiplied(
-                                                                20, 20, 22, 180,
+                                                                20, 20, 22, 170,
                                                             ),
                                                         );
                                                         paint_icon(
                                                             &painter,
                                                             fav_rect.center(),
                                                             13.0,
-                                                            if note.favorite {
+                                                            if nb_favorite {
                                                                 Color32::from_rgb(229, 182, 58)
                                                             } else {
                                                                 Color32::WHITE
                                                             },
-                                                            if note.favorite {
+                                                            if nb_favorite {
                                                                 Icon::BookmarkRibbonFilled
                                                             } else {
                                                                 Icon::BookmarkRibbon
@@ -2192,7 +2260,7 @@ impl RustNotesApp {
                                                     }
                                                 }
                                                 if card_hovered
-                                                    && !note.trashed
+                                                    && !nb_trashed
                                                     && !self.library_select_mode
                                                     && resp.clicked()
                                                     && fav_hovered
@@ -2204,11 +2272,12 @@ impl RustNotesApp {
                                                 if !handled_overlay_click && resp.clicked() {
                                                     if self.library_select_mode || ctrl_held {
                                                         to_toggle_select = Some(nb_id.clone());
-                                                    } else if !note.trashed {
+                                                    } else if !nb_trashed {
                                                         to_open = Some(nb_id.clone());
                                                     }
                                                 }
 
+                                                let note = &self.library.notebooks[*orig_idx];
                                                 resp.context_menu(|ui| {
                                                     show_nb_context_menu(
                                                         ui,
@@ -2230,7 +2299,7 @@ impl RustNotesApp {
                                                 let title_font = FontId::proportional(TYPE_BODY);
                                                 let card_title = fit_title_to_width(
                                                     ui.painter(),
-                                                    &note.title,
+                                                    &nb_title,
                                                     &title_font,
                                                     palette.text_primary,
                                                     metrics.card_width,
@@ -2240,11 +2309,6 @@ impl RustNotesApp {
                                                         .color(palette.text_primary),
                                                 );
 
-                                                let page_count =
-                                                    Self::notebook_page_count_from_map(
-                                                        &self.lazy_notebook_metas,
-                                                        note,
-                                                    );
                                                 let page_str = if page_count == 1 {
                                                     lang.tr("hal.", "page")
                                                 } else {
@@ -2310,6 +2374,9 @@ impl RustNotesApp {
                                         }
                                     });
                                     ui.add_space(SPACE_LG);
+                                }
+                                if needs_more_backfill {
+                                    ctx.request_repaint();
                                 }
                             }
                             LibraryViewStyle::List => {
@@ -2625,6 +2692,7 @@ impl RustNotesApp {
                     if !self.open_notebook_ids.contains(&id) {
                         self.open_notebook_ids.push(id.clone());
                     }
+                    self.release_cover_thumb_cache();
                     self.active_notebook_id = Some(id);
                     self.current_page_index = 0;
                 }

@@ -202,3 +202,187 @@ pub fn load_app_icon() -> Option<egui::IconData> {
         None
     }
 }
+
+/// Menghitung persegi preview halaman pertama di dalam slot kartu grid pustaka dengan menjaga
+/// rasio aspek kertas asli (dibatasi `0.45..=2.2`), rata tengah secara horizontal, dan rata bawah
+/// agar deretan judul buku catatan tetap sejajar.
+pub fn compute_page_preview_rect(slot_rect: Rect, page_width: f32, page_height: f32) -> Rect {
+    let (w, h) = if page_width.is_finite()
+        && page_height.is_finite()
+        && page_width > 0.0
+        && page_height > 0.0
+    {
+        (page_width, page_height)
+    } else {
+        (595.0, 842.0)
+    };
+    let aspect = (w / h).clamp(0.45, 2.2);
+    let slot_w = slot_rect.width().max(1.0);
+    let slot_h = slot_rect.height().max(1.0);
+
+    let (fit_w, fit_h) = if (slot_w / slot_h) > aspect {
+        let fh = slot_h;
+        (fh * aspect, fh)
+    } else {
+        let fw = slot_w;
+        (fw, fw / aspect)
+    };
+
+    let left = slot_rect.center().x - fit_w * 0.5;
+    let bottom = slot_rect.bottom();
+    let top = bottom - fit_h;
+    Rect::from_min_max(Pos2::new(left, top), Pos2::new(left + fit_w, bottom))
+}
+
+/// Mengembalikan area slot efektif untuk halaman depan setelah menyisihkan ruang tepi tumpukan kertas
+/// apabila notebook memiliki lebih dari 1 halaman.
+pub fn page_preview_inner_slot(slot_rect: Rect, page_count: usize) -> Rect {
+    if page_count > 1 && slot_rect.width() > 24.0 {
+        Rect::from_min_max(
+            slot_rect.min,
+            Pos2::new(slot_rect.right() - 6.0, slot_rect.bottom()),
+        )
+    } else {
+        slot_rect
+    }
+}
+
+/// Menggambar kartu preview halaman pertama buku catatan yang menyesuaikan rasio kertas,
+/// dilengkapi bayangan lembut, tepi kertas bertumpuk saat multi-halaman, dan fallback pola halaman bersih.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_page_preview_card(
+    painter: &Painter,
+    slot_rect: Rect,
+    page_width: f32,
+    page_height: f32,
+    page_count: usize,
+    texture: Option<&egui::TextureHandle>,
+    fallback_paper_color: Color32,
+    is_dark: bool,
+) -> Rect {
+    let inner_slot = page_preview_inner_slot(slot_rect, page_count);
+    let preview_rect = compute_page_preview_rect(inner_slot, page_width, page_height);
+    let rounding = CornerRadius::same(6);
+
+    // Bayangan lembut di bawah halaman depan
+    let shadow_alpha = if is_dark { 64 } else { 22 };
+    painter.rect_filled(
+        preview_rect.translate(Vec2::new(0.0, 2.0)),
+        rounding,
+        Color32::from_rgba_unmultiplied(0, 0, 0, shadow_alpha),
+    );
+
+    // Strip tumpukan halaman di sisi kanan saat notebook memiliki > 1 halaman
+    if page_count > 1 {
+        let stack_layers = if page_count > 2 { 2 } else { 1 };
+        for idx in (1..=stack_layers).rev() {
+            let offset_x = (idx as f32) * 3.0;
+            let inset_y = (idx as f32) * 3.5;
+            let back_rect = Rect::from_min_max(
+                Pos2::new(
+                    (preview_rect.right() - 8.0 + offset_x).max(preview_rect.left()),
+                    (preview_rect.top() + inset_y).min(preview_rect.bottom() - 4.0),
+                ),
+                Pos2::new(
+                    preview_rect.right() + offset_x,
+                    (preview_rect.bottom() - inset_y * 0.4).max(preview_rect.top() + 4.0),
+                ),
+            );
+            let shade = if idx == 1 {
+                Color32::from_rgb(232, 232, 235)
+            } else {
+                Color32::from_rgb(212, 212, 217)
+            };
+            painter.rect_filled(back_rect, CornerRadius::same(5), shade);
+            painter.rect_stroke(
+                back_rect,
+                CornerRadius::same(5),
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 28)),
+                StrokeKind::Inside,
+            );
+        }
+    }
+
+    // Dasar kertas halaman depan
+    painter.rect_filled(preview_rect, rounding, fallback_paper_color);
+
+    if let Some(tex) = texture {
+        let shape = egui::epaint::RectShape::filled(preview_rect, rounding, Color32::WHITE)
+            .with_texture(
+                tex.id(),
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            );
+        painter.add(shape);
+    } else {
+        // Fallback rapi menyerupai halaman kertas bergaris halus sementara thumbnail disiapkan
+        let step = (preview_rect.height() / 10.0).clamp(6.0, 14.0);
+        let line_color = Color32::from_rgba_unmultiplied(150, 162, 178, 70);
+        let mut y = preview_rect.top() + step * 1.4;
+        while y < preview_rect.bottom() - 6.0 {
+            painter.line_segment(
+                [
+                    Pos2::new(preview_rect.left() + 8.0, y),
+                    Pos2::new(preview_rect.right() - 8.0, y),
+                ],
+                Stroke::new(1.0_f32, line_color),
+            );
+            y += step;
+        }
+    }
+
+    let border_col = if is_dark {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 32)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 26)
+    };
+    painter.rect_stroke(
+        preview_rect,
+        rounding,
+        Stroke::new(1.0_f32, border_col),
+        StrokeKind::Inside,
+    );
+
+    preview_rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_compute_page_preview_rect_preserves_aspect_and_bottom_aligns() {
+        let slot = Rect::from_min_size(Pos2::new(20.0, 40.0), Vec2::new(160.0, 200.0));
+
+        // Portrait A4 (~0.707) lebih tinggi daripada lebarnya dan rata bawah
+        let portrait = compute_page_preview_rect(slot, 595.0, 842.0);
+        assert!((portrait.bottom() - slot.bottom()).abs() < 0.01);
+        assert!((portrait.center().x - slot.center().x).abs() < 0.01);
+        assert!(portrait.height() > portrait.width());
+        let p_ratio = portrait.width() / portrait.height();
+        assert!((p_ratio - (595.0 / 842.0)).abs() < 0.01);
+
+        // Landscape 16:9 lebih lebar daripada tingginya, rata bawah, tidak melewati lebar slot
+        let landscape = compute_page_preview_rect(slot, 960.0, 540.0);
+        assert!((landscape.bottom() - slot.bottom()).abs() < 0.01);
+        assert!((landscape.center().x - slot.center().x).abs() < 0.01);
+        assert!(landscape.width() > landscape.height());
+        assert!((landscape.width() - slot.width()).abs() < 0.01);
+        let l_ratio = landscape.width() / landscape.height();
+        assert!((l_ratio - (960.0 / 540.0)).abs() < 0.01);
+
+        // Persegi 1:1
+        let square = compute_page_preview_rect(slot, 600.0, 600.0);
+        assert!((square.bottom() - slot.bottom()).abs() < 0.01);
+        assert!((square.width() - square.height()).abs() < 0.01);
+
+        // Dimensi nol/invalid jatuh kembali ke rasio A4 standar
+        let fallback = compute_page_preview_rect(slot, 0.0, 0.0);
+        assert!((fallback.width() / fallback.height() - (595.0 / 842.0)).abs() < 0.01);
+
+        // Rasio ekstrem dijepit ke 0.45..=2.2
+        let ultra_wide = compute_page_preview_rect(slot, 5000.0, 100.0);
+        assert!((ultra_wide.width() / ultra_wide.height() - 2.2).abs() < 0.01);
+        let ultra_tall = compute_page_preview_rect(slot, 100.0, 5000.0);
+        assert!((ultra_tall.width() / ultra_tall.height() - 0.45).abs() < 0.01);
+    }
+}

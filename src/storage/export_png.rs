@@ -219,9 +219,54 @@ pub(crate) fn render_page_to_rgba_image_with_fonts(
     page: &Page,
     fonts: &eframe::egui::text::Fonts,
 ) -> Result<image::RgbaImage, String> {
-    let scale = EXPORT_RENDER_SCALE; // 2x resolution
-    let width_px = (page.width * scale).round() as u32;
-    let height_px = (page.height * scale).round() as u32;
+    render_page_to_rgba_image_at_scale(dir, notebook_id, page, fonts, EXPORT_RENDER_SCALE)
+}
+
+/// Merender thumbnail halaman pertama beresolusi ringkas (`max_side_px`) sambil mempertahankan rasio kertas asli.
+pub fn render_page_thumbnail_rgba(
+    dir: &Path,
+    notebook_id: &str,
+    page: &Page,
+    max_side_px: u32,
+) -> Result<image::RgbaImage, String> {
+    let page_w = page.width.max(1.0);
+    let page_h = page.height.max(1.0);
+    let longest_pt = page_w.max(page_h);
+    let render_scale = (1200.0 / longest_pt).clamp(0.25, 1.0);
+    let fonts = eframe::egui::text::Fonts::new(
+        render_scale,
+        2048,
+        crate::model::build_app_font_definitions(),
+    );
+    let full = render_page_to_rgba_image_at_scale(dir, notebook_id, page, &fonts, render_scale)?;
+
+    let max_side = max_side_px.max(1);
+    let (w, h) = (full.width().max(1), full.height().max(1));
+    let longest_px = w.max(h);
+    if longest_px <= max_side {
+        return Ok(full);
+    }
+
+    let downscale = max_side as f32 / longest_px as f32;
+    let w_thumb = ((w as f32) * downscale).round().max(1.0) as u32;
+    let h_thumb = ((h as f32) * downscale).round().max(1.0) as u32;
+    Ok(image::imageops::resize(
+        &full,
+        w_thumb,
+        h_thumb,
+        image::imageops::FilterType::Triangle,
+    ))
+}
+
+pub(crate) fn render_page_to_rgba_image_at_scale(
+    dir: &Path,
+    notebook_id: &str,
+    page: &Page,
+    fonts: &eframe::egui::text::Fonts,
+    scale: f32,
+) -> Result<image::RgbaImage, String> {
+    let width_px = (page.width * scale).round().max(1.0) as u32;
+    let height_px = (page.height * scale).round().max(1.0) as u32;
 
     let mut img = image::RgbaImage::new(width_px, height_px);
 

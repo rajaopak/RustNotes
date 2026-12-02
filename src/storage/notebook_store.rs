@@ -1,9 +1,54 @@
-use super::io::{atomic_write_json_with_hook, rotate_notebook_backups};
+use super::io::{atomic_write_bytes, atomic_write_json_with_hook, rotate_notebook_backups};
 use crate::model::{CURRENT_NOTEBOOK_SCHEMA_VERSION, ColorData, Notebook, OutlineItem, Page};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub const COVER_THUMB_FILENAME: &str = "cover_thumb.png";
+pub const COVER_THUMB_MAX_SIDE: u32 = 320;
+
+/// Mengembalikan path berkas cache thumbnail sampul halaman 1 (`cover_thumb.png`) setelah validasi ID.
+pub fn cover_thumbnail_path(dir: &Path, notebook_id: &str) -> Result<PathBuf, String> {
+    let safe_id = sanitize_path_component(notebook_id)?;
+    Ok(dir
+        .join("notebooks")
+        .join(safe_id)
+        .join(COVER_THUMB_FILENAME))
+}
+
+/// Merender halaman pertama notebook ke PNG 320px (`cover_thumb.png`) dan menyimpannya secara atomik.
+pub fn save_cover_thumbnail_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), String> {
+    let path = cover_thumbnail_path(dir, &notebook.id)?;
+    let Some(first_page) = notebook.pages.first() else {
+        if path.exists() {
+            let _ = fs::remove_file(&path);
+        }
+        return Ok(());
+    };
+
+    let thumb = crate::storage::export_png::render_page_thumbnail_rgba(
+        dir,
+        &notebook.id,
+        first_page,
+        COVER_THUMB_MAX_SIDE,
+    )?;
+    let mut png_bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(thumb)
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| format!("Failed to encode cover thumbnail PNG: {e}"))?;
+
+    atomic_write_bytes(&path, &png_bytes)
+}
+
+/// Membaca byte mentah cache thumbnail sampul halaman 1 jika sudah tersedia di disk.
+pub fn load_cover_thumbnail_bytes(dir: &Path, notebook_id: &str) -> Option<Vec<u8>> {
+    let path = cover_thumbnail_path(dir, notebook_id).ok()?;
+    fs::read(path).ok()
+}
 
 #[derive(Serialize)]
 struct NotebookSaveRef<'a> {
@@ -61,7 +106,10 @@ pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), Strin
         rotate_notebook_backups(&nb_dir, 3);
     };
 
-    atomic_write_json_with_hook(&target_path, &nb_ref, None, Some(&rotate_hook))
+    atomic_write_json_with_hook(&target_path, &nb_ref, None, Some(&rotate_hook))?;
+    // Cache thumbnail sampul bersifat best-effort agar kegagalan render preview tidak menggagalkan penyimpanan utama.
+    let _ = save_cover_thumbnail_to_dir(dir, notebook);
+    Ok(())
 }
 
 pub fn load_notebook_from_dir(dir: &Path, notebook_id: &str) -> Result<Notebook, String> {
@@ -291,6 +339,9 @@ pub fn duplicate_notebook_storage(
         }
         return Err(format!("Gagal menyalin aset buku catatan duplikat: {e}"));
     }
+
+    // Perbarui thumbnail sampul setelah aset latar belakang halaman 1 ikut tersalin.
+    let _ = save_cover_thumbnail_to_dir(dir, target_notebook);
 
     Ok(())
 }

@@ -1386,6 +1386,10 @@ pub struct NotebookMeta {
     pub page_count: usize,
     #[serde(default)]
     pub has_pdf_pages: bool,
+    #[serde(default)]
+    pub first_page_width: f32,
+    #[serde(default)]
+    pub first_page_height: f32,
     pub folder_id: Option<String>,
     pub trashed: bool,
     pub favorite: bool,
@@ -1399,12 +1403,19 @@ impl NotebookMeta {
             .pages
             .iter()
             .any(|p| matches!(p.background, Some(PageBackground::Pdf { .. })));
+        let (first_page_width, first_page_height) = nb
+            .pages
+            .first()
+            .map(|p| (p.width, p.height))
+            .unwrap_or((0.0, 0.0));
         Self {
             id: nb.id.clone(),
             title: nb.title.clone(),
             cover_color: nb.cover_color.clone(),
             page_count: nb.pages.len(),
             has_pdf_pages,
+            first_page_width,
+            first_page_height,
             folder_id: nb.folder_id.clone(),
             trashed: nb.trashed,
             favorite: nb.favorite,
@@ -2876,5 +2887,40 @@ mod tests {
             legacy.editor_navbar_accent_color,
             default_editor_navbar_accent_color()
         );
+    }
+
+    #[test]
+    fn test_notebook_meta_first_page_dimensions_and_legacy_defaults() {
+        let mut portrait_nb = Notebook::new("A4 Note", PageTemplate::Ruled, Color32::WHITE);
+        portrait_nb.pages[0].width = 595.0;
+        portrait_nb.pages[0].height = 842.0;
+        let meta_p = NotebookMeta::from_notebook(&portrait_nb);
+        assert_eq!(meta_p.first_page_width, 595.0);
+        assert_eq!(meta_p.first_page_height, 842.0);
+
+        let mut landscape_nb = Notebook::new("Slide", PageTemplate::Blank, Color32::BLACK);
+        landscape_nb.pages[0].width = 960.0;
+        landscape_nb.pages[0].height = 540.0;
+        let meta_l = NotebookMeta::from_notebook(&landscape_nb);
+        assert_eq!(meta_l.first_page_width, 960.0);
+        assert_eq!(meta_l.first_page_height, 540.0);
+
+        // Legacy library_index JSON without first_page_width/height deserializes cleanly
+        let legacy_json = r#"{
+            "id": "legacy-1",
+            "title": "Old Note",
+            "cover_color": {"r": 10, "g": 20, "b": 30, "a": 255},
+            "page_count": 3,
+            "has_pdf_pages": false,
+            "folder_id": null,
+            "trashed": false,
+            "favorite": false,
+            "created_at": 100,
+            "updated_at": 200
+        }"#;
+        let legacy_meta: NotebookMeta =
+            serde_json::from_str(legacy_json).expect("deserialize legacy NotebookMeta");
+        assert_eq!(legacy_meta.first_page_width, 0.0);
+        assert_eq!(legacy_meta.first_page_height, 0.0);
     }
 }

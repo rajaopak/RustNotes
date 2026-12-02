@@ -3,7 +3,7 @@ use super::types::{
     LibraryViewStyle, NavView, ShortcutModalTab, SidebarTab, ToastKind, ViewMode,
     get_windows_clipboard_sequence,
 };
-use crate::canvas::CanvasState;
+use crate::canvas::{CanvasState, TextureCacheEntry};
 use crate::model::{
     AppSettings, CustomTemplate, Library, Page, PageOrientation, PageTemplate, PaperSizePreset,
 };
@@ -29,6 +29,10 @@ pub struct RustNotesApp {
     pub(crate) unloaded_notebook_metas: Vec<crate::model::NotebookMeta>,
     pub(crate) storage_dir: std::path::PathBuf,
     pub(crate) lazy_notebook_metas: HashMap<String, crate::model::NotebookMeta>,
+    pub(crate) cover_thumb_cache: HashMap<String, TextureCacheEntry>,
+    pub(crate) cover_thumb_bytes: usize,
+    pub(crate) cover_thumb_tick: u64,
+    pub(crate) cover_thumb_missing: HashSet<String>,
 
     // Library UI state
     pub(crate) current_nav_view: NavView,
@@ -284,6 +288,10 @@ impl RustNotesApp {
             unloaded_notebook_metas,
             storage_dir: storage_dir.to_path_buf(),
             lazy_notebook_metas,
+            cover_thumb_cache: HashMap::new(),
+            cover_thumb_bytes: 0,
+            cover_thumb_tick: 0,
+            cover_thumb_missing: HashSet::new(),
             current_nav_view: NavView::Documents,
             search_query: String::new(),
             library_sidebar_collapsed: false,

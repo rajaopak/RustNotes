@@ -198,11 +198,30 @@ pub fn atomic_write_json_with_hook<T: serde::Serialize>(
     Ok(())
 }
 
+/// Penulisan berkas biner secara atomik menggunakan temp file dan rename aman Windows.
+pub fn atomic_write_bytes(target_path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write_bytes_with_hook(target_path, bytes, None, None)
+}
+
 /// Penulisan berkas secara atomik dengan hook opsional yang dijalankan tepat setelah
 /// berkas temporer selesai ditulis dan di-sync, sesaat sebelum penggantian target.
 pub fn atomic_write_file_with_hook(
     target_path: &Path,
     content: &str,
+    backup_path: Option<&Path>,
+    pre_replace_hook: Option<&dyn Fn()>,
+) -> Result<(), String> {
+    atomic_write_bytes_with_hook(
+        target_path,
+        content.as_bytes(),
+        backup_path,
+        pre_replace_hook,
+    )
+}
+
+fn atomic_write_bytes_with_hook(
+    target_path: &Path,
+    bytes: &[u8],
     backup_path: Option<&Path>,
     pre_replace_hook: Option<&dyn Fn()>,
 ) -> Result<(), String> {
@@ -230,7 +249,7 @@ pub fn atomic_write_file_with_hook(
                 temp_path.display()
             )
         })?;
-        file.write_all(content.as_bytes())
+        file.write_all(bytes)
             .map_err(|e| format!("Failed to write temporary file: {e}"))?;
         file.sync_all()
             .map_err(|e| format!("Failed to sync temporary file: {e}"))?;
