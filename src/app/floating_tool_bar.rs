@@ -9,7 +9,7 @@ use crate::model::{
     StrokeStyle, TextAlign,
 };
 use eframe::egui::{
-    self, Button, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+    self, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 
 const EDGE_MARGIN: f32 = 12.0;
@@ -18,7 +18,7 @@ const UNDO_PILL_CLEAR_Y: f32 = 56.0;
 const ZOOM_PILL_COLLAPSED_X: f32 = 64.0;
 const ZOOM_PILL_EXPANDED_X: f32 = 274.0;
 const ZOOM_PILL_CLEAR_Y: f32 = 56.0;
-const VERTICAL_BAR_INNER_WIDTH: f32 = 44.0;
+const VERTICAL_BAR_INNER_WIDTH: f32 = 46.0;
 
 /// Menghitung posisi koordinat kiri-atas (`Pos2`) Floating Quick Tool Bar pada keempat sisi kanvas
 /// tanpa bertabrakan dengan panel Side Pages (`canvas_rect` sudah di luar sidebar), kapsul Undo/Page,
@@ -150,7 +150,7 @@ impl RustNotesApp {
         let fallback_size = if is_horiz {
             Vec2::new(430.0, 40.0)
         } else {
-            Vec2::new(56.0, 320.0)
+            Vec2::new(62.0, 320.0)
         };
         let estimated_size = self
             .floating_tool_bar_last_rect
@@ -184,7 +184,9 @@ impl RustNotesApp {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(SPACE_XS);
                         if !is_horiz {
+                            ui.set_width(VERTICAL_BAR_INNER_WIDTH);
                             ui.set_max_width(VERTICAL_BAR_INNER_WIDTH);
+                            ui.spacing_mut().interact_size = Vec2::new(32.0, 26.0);
                         }
                         let mut render_contents = |ui: &mut egui::Ui| {
                             // 1. Handle seret vektor (6-titik) untuk memindahkan posisi ke 4 sisi kanvas
@@ -499,7 +501,7 @@ impl RustNotesApp {
                 ] {
                     let is_sel = (self.settings.highlighter_opacity - op).abs() < 0.04;
                     if self
-                        .quick_pill_button(ui, lbl, is_sel, pal)
+                        .quick_pill_button(ui, lbl, is_sel, is_horiz, pal)
                         .on_hover_text(lang.tr("Opasitas stabilo", "Highlighter opacity"))
                         .clicked()
                     {
@@ -537,7 +539,7 @@ impl RustNotesApp {
                 for w in [2.0_f32, 5.0, 10.0, 18.0] {
                     let is_sel = (self.canvas_state.stroke_width - w).abs() < 0.4;
                     if self
-                        .quick_pill_button(ui, &format!("{w:.0}"), is_sel, pal)
+                        .quick_pill_button(ui, &format!("{w:.0}"), is_sel, is_horiz, pal)
                         .on_hover_text(format!(
                             "{} {w:.0} px",
                             lang.tr("Ukuran penghapus", "Eraser size")
@@ -553,12 +555,15 @@ impl RustNotesApp {
                     self.canvas_state.stroke_width =
                         (self.canvas_state.stroke_width - 1.0).max(0.5);
                 }
-                ui.label(
-                    theme::ui_mono(
-                        format!("{:.0} px", self.canvas_state.stroke_width),
-                        TYPE_META,
+                ui.add(
+                    egui::Label::new(
+                        theme::ui_mono(
+                            format!("{:.0} px", self.canvas_state.stroke_width),
+                            TYPE_META,
+                        )
+                        .color(pal.text_secondary),
                     )
-                    .color(pal.text_secondary),
+                    .wrap_mode(egui::TextWrapMode::Extend),
                 );
                 if icons::icon_button(ui, pal, Icon::Plus, false, Vec2::splat(26.0), 12.0).clicked()
                 {
@@ -595,21 +600,24 @@ impl RustNotesApp {
                         lang.tr("Jajar genjang", "Parallelogram"),
                     ),
                 ];
-                let container = |ui: &mut egui::Ui, add_contents: &mut dyn FnMut(&mut egui::Ui)| {
-                    if is_horiz {
-                        ui.horizontal(add_contents);
-                    } else {
-                        ui.horizontal_wrapped(add_contents);
-                    }
-                };
-                container(ui, &mut |ui| {
+                let mut draw_shapes = |ui: &mut egui::Ui| {
                     for (kind, icon, tip) in shapes {
                         let is_sel = cur_kind == kind;
                         if self.quick_icon_chip(ui, icon, is_sel, pal, tip).clicked() {
                             self.canvas_state.current_tool = ActiveTool::Shape(kind);
                         }
                     }
-                });
+                };
+                if is_horiz {
+                    ui.horizontal(|ui| {
+                        draw_shapes(ui);
+                    });
+                } else {
+                    ui.vertical_centered(|ui| {
+                        ui.spacing_mut().item_spacing.y = SPACE_XS;
+                        draw_shapes(ui);
+                    });
+                }
                 ui.separator();
                 self.render_quick_stroke_color_swatches(ui, is_horiz, pal, 5);
                 ui.separator();
@@ -707,12 +715,15 @@ impl RustNotesApp {
                     self.canvas_state.text_font_size =
                         (self.canvas_state.text_font_size - 2.0).max(8.0);
                 }
-                ui.label(
-                    theme::ui_mono(
-                        format!("{:.0} pt", self.canvas_state.text_font_size),
-                        TYPE_META,
+                ui.add(
+                    egui::Label::new(
+                        theme::ui_mono(
+                            format!("{:.0} pt", self.canvas_state.text_font_size),
+                            TYPE_META,
+                        )
+                        .color(pal.text_primary),
                     )
-                    .color(pal.text_primary),
+                    .wrap_mode(egui::TextWrapMode::Extend),
                 );
                 if icons::icon_button(ui, pal, Icon::Plus, false, Vec2::splat(26.0), 12.0).clicked()
                 {
@@ -721,14 +732,14 @@ impl RustNotesApp {
                 }
                 ui.separator();
                 if self
-                    .quick_pill_button(ui, "B", self.canvas_state.text_bold, pal)
+                    .quick_pill_button(ui, "B", self.canvas_state.text_bold, is_horiz, pal)
                     .on_hover_text(lang.tr("Tebal", "Bold"))
                     .clicked()
                 {
                     self.canvas_state.text_bold = !self.canvas_state.text_bold;
                 }
                 if self
-                    .quick_pill_button(ui, "I", self.canvas_state.text_italic, pal)
+                    .quick_pill_button(ui, "I", self.canvas_state.text_italic, is_horiz, pal)
                     .on_hover_text(lang.tr("Miring", "Italic"))
                     .clicked()
                 {
@@ -762,7 +773,7 @@ impl RustNotesApp {
                     FontFamilyPreset::Monospace => "Mono",
                 };
                 if self
-                    .quick_pill_button(ui, ff_lbl, false, pal)
+                    .quick_pill_button(ui, ff_lbl, false, is_horiz, pal)
                     .on_hover_text(lang.tr("Ganti jenis huruf", "Cycle font family"))
                     .clicked()
                 {
@@ -796,15 +807,18 @@ impl RustNotesApp {
                     self.canvas_state.text_font_size =
                         (self.canvas_state.text_font_size - 2.0).clamp(10.0, 36.0);
                 }
-                ui.label(
-                    theme::ui_mono(
-                        format!(
-                            "{:.0} pt",
-                            self.canvas_state.text_font_size.clamp(10.0, 36.0)
-                        ),
-                        TYPE_META,
+                ui.add(
+                    egui::Label::new(
+                        theme::ui_mono(
+                            format!(
+                                "{:.0} pt",
+                                self.canvas_state.text_font_size.clamp(10.0, 36.0)
+                            ),
+                            TYPE_META,
+                        )
+                        .color(pal.text_primary),
                     )
-                    .color(pal.text_primary),
+                    .wrap_mode(egui::TextWrapMode::Extend),
                 );
                 if icons::icon_button(ui, pal, Icon::Plus, false, Vec2::splat(26.0), 12.0).clicked()
                 {
@@ -812,14 +826,14 @@ impl RustNotesApp {
                         (self.canvas_state.text_font_size + 2.0).clamp(10.0, 36.0);
                 }
                 if self
-                    .quick_pill_button(ui, "B", self.canvas_state.text_bold, pal)
+                    .quick_pill_button(ui, "B", self.canvas_state.text_bold, is_horiz, pal)
                     .on_hover_text(lang.tr("Tebal", "Bold"))
                     .clicked()
                 {
                     self.canvas_state.text_bold = !self.canvas_state.text_bold;
                 }
                 if self
-                    .quick_pill_button(ui, "I", self.canvas_state.text_italic, pal)
+                    .quick_pill_button(ui, "I", self.canvas_state.text_italic, is_horiz, pal)
                     .on_hover_text(lang.tr("Miring", "Italic"))
                     .clicked()
                 {
@@ -864,12 +878,15 @@ impl RustNotesApp {
                     self.canvas_state.equation_font_size =
                         (self.canvas_state.equation_font_size - 2.0).max(12.0);
                 }
-                ui.label(
-                    theme::ui_mono(
-                        format!("{:.0} pt", self.canvas_state.equation_font_size),
-                        TYPE_META,
+                ui.add(
+                    egui::Label::new(
+                        theme::ui_mono(
+                            format!("{:.0} pt", self.canvas_state.equation_font_size),
+                            TYPE_META,
+                        )
+                        .color(pal.text_primary),
                     )
-                    .color(pal.text_primary),
+                    .wrap_mode(egui::TextWrapMode::Extend),
                 );
                 if icons::icon_button(ui, pal, Icon::Plus, false, Vec2::splat(26.0), 12.0).clicked()
                 {
@@ -973,6 +990,7 @@ impl RustNotesApp {
                         ui,
                         &format!("{}%", (self.canvas_state.zoom * 100.0).round() as i32),
                         false,
+                        is_horiz,
                         pal,
                     )
                     .on_hover_text(lang.tr("Reset zoom ke 100%", "Reset zoom to 100%"))
@@ -1036,8 +1054,8 @@ impl RustNotesApp {
         pal: &UiPalette,
         mut on_select: impl FnMut(&mut Self, Color32),
     ) {
-        let mut draw_circles = |ui: &mut egui::Ui| {
-            for &c in colors {
+        let mut draw_row = |ui: &mut egui::Ui, slice: &[Color32]| {
+            for &c in slice {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::click());
                 let is_sel = active_color == c;
                 let stroke = if is_sel {
@@ -1054,12 +1072,21 @@ impl RustNotesApp {
         if is_horiz {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                draw_circles(ui);
+                draw_row(ui, colors);
             });
         } else {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                draw_circles(ui);
+            ui.vertical_centered(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                for row in colors.chunks(2) {
+                    let row_w =
+                        row.len() as f32 * 18.0 + (row.len().saturating_sub(1)) as f32 * 4.0;
+                    ui.allocate_ui(Vec2::new(row_w, 18.0), |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            draw_row(ui, row);
+                        });
+                    });
+                }
             });
         }
     }
@@ -1071,7 +1098,7 @@ impl RustNotesApp {
             for w in widths {
                 let is_sel = (self.canvas_state.stroke_width - w).abs() < 0.1;
                 if self
-                    .quick_pill_button(ui, &format!("{w:.1}"), is_sel, pal)
+                    .quick_pill_button(ui, &format!("{w:.1}"), is_sel, is_horiz, pal)
                     .on_hover_text(format!(
                         "{} {w:.1} px",
                         lang.tr("Ketebalan garis", "Stroke width")
@@ -1116,10 +1143,15 @@ impl RustNotesApp {
         pal: &UiPalette,
     ) {
         let lang = self.settings.language;
+        let btn_size = if is_horiz {
+            Vec2::new(28.0, 26.0)
+        } else {
+            Vec2::new(34.0, 26.0)
+        };
         let mut draw_styles = |ui: &mut egui::Ui| {
             for style in StrokeStyle::ALL {
                 let is_sel = self.canvas_state.stroke_style == style;
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(28.0, 26.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(btn_size, Sense::click());
                 if ui.is_rect_visible(rect) {
                     let hovered = resp.hovered();
                     let fill = if is_sel {
@@ -1145,8 +1177,8 @@ impl RustNotesApp {
                         .rect(rect, RADIUS_MD, fill, border, StrokeKind::Inside);
                     let p = ui.painter_at(rect);
                     let y = rect.center().y;
-                    let x0 = rect.left() + 5.0;
-                    let x1 = rect.right() - 5.0;
+                    let x0 = rect.left() + 6.0;
+                    let x1 = rect.right() - 6.0;
                     let st = Stroke::new(1.8_f32, fg);
                     match style {
                         StrokeStyle::Solid => {
@@ -1202,8 +1234,8 @@ impl RustNotesApp {
                 draw_styles(ui);
             });
         } else {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+            ui.vertical_centered(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
                 draw_styles(ui);
             });
         }
@@ -1245,30 +1277,53 @@ impl RustNotesApp {
         ui: &mut egui::Ui,
         label: &str,
         selected: bool,
+        is_horiz: bool,
         pal: &UiPalette,
     ) -> egui::Response {
-        let txt_col = if selected {
-            pal.accent_text
+        let font = FontId::monospace(TYPE_META);
+        let text_galley =
+            ui.painter()
+                .layout_no_wrap(label.to_string(), font.clone(), pal.text_primary);
+        let pill_w = if is_horiz {
+            (text_galley.size().x + 14.0).max(28.0)
         } else {
-            pal.btn_neutral_text
+            (text_galley.size().x + 10.0).clamp(38.0, VERTICAL_BAR_INNER_WIDTH)
         };
-        let bg = if selected {
-            pal.accent_soft_bg
-        } else {
-            pal.btn_neutral_bg
-        };
-        let border = if selected {
-            Stroke::new(1.0_f32, pal.border_accent)
-        } else {
-            Stroke::new(1.0_f32, pal.border_subtle)
-        };
-        ui.add(
-            Button::new(theme::ui_mono(label, TYPE_META).color(txt_col))
-                .fill(bg)
-                .stroke(border)
-                .corner_radius(RADIUS_MD)
-                .min_size(Vec2::new(28.0, 26.0)),
-        )
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(pill_w, 26.0), Sense::click());
+        if ui.is_rect_visible(rect) {
+            let hovered = resp.hovered();
+            let txt_col = if selected {
+                pal.accent_text
+            } else if hovered {
+                pal.text_primary
+            } else {
+                pal.btn_neutral_text
+            };
+            let bg = if selected {
+                pal.accent_soft_bg
+            } else if hovered {
+                pal.btn_neutral_hover
+            } else {
+                pal.btn_neutral_bg
+            };
+            let border = if selected {
+                Stroke::new(1.0_f32, pal.border_accent)
+            } else if hovered {
+                Stroke::new(1.0_f32, pal.border_strong)
+            } else {
+                Stroke::new(1.0_f32, pal.border_subtle)
+            };
+            ui.painter()
+                .rect(rect, RADIUS_MD, bg, border, StrokeKind::Inside);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                font,
+                txt_col,
+            );
+        }
+        resp
     }
 
     fn quick_icon_chip(
@@ -1352,7 +1407,7 @@ mod tests {
                 let sz = if dock.is_horizontal() {
                     Vec2::new(420.0, 40.0)
                 } else {
-                    Vec2::new(56.0, 300.0)
+                    Vec2::new(62.0, 300.0)
                 };
                 let origin = compute_floating_tool_bar_origin(dock, canvas_rect, sz, zoom_expanded);
                 let bar_rect = Rect::from_min_size(origin, sz);
@@ -1558,6 +1613,116 @@ mod tests {
                 circle_count >= 6,
                 "{dock:?}: drag grip must draw 6 vector circles inside {bar_rect:?}, got {circle_count}"
             );
+        }
+    }
+
+    fn collect_vertical_bar_shapes(
+        shape: &egui::Shape,
+        bar_rect: Rect,
+        texts: &mut Vec<(String, usize, f32)>,
+        button_centers_x: &mut Vec<(Rect, f32)>,
+    ) {
+        match shape {
+            egui::Shape::Text(text_shape) => {
+                if bar_rect.contains(text_shape.pos) {
+                    let txt = text_shape.galley.text().to_string();
+                    let visual_center_x = text_shape.visual_bounding_rect().center().x;
+                    texts.push((txt, text_shape.galley.rows.len(), visual_center_x));
+                }
+            }
+            egui::Shape::Rect(rect_shape) => {
+                let r = rect_shape.rect;
+                if bar_rect.contains_rect(r)
+                    && (24.0..=42.0).contains(&r.width())
+                    && (20.0..=34.0).contains(&r.height())
+                {
+                    button_centers_x.push((r, r.center().x));
+                }
+            }
+            egui::Shape::Vec(children) => {
+                for child in children {
+                    collect_vertical_bar_shapes(child, bar_rect, texts, button_centers_x);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn test_floating_tool_bar_vertical_pills_single_line_and_centered() {
+        let ctx = egui::Context::default();
+        let mut app = RustNotesApp::default();
+        let nb = Notebook::new("Vertical Layout Test", PageTemplate::Blank, Color32::WHITE);
+        app.active_notebook_id = Some(nb.id.clone());
+        app.library.notebooks = vec![nb];
+        app.settings.floating_tool_bar_visible = true;
+        app.canvas_state.current_tool = ActiveTool::Pen;
+
+        for dock in [FloatingToolBarDock::Left, FloatingToolBarDock::Right] {
+            app.settings.floating_tool_bar_dock = dock;
+            app.floating_tool_bar_last_rect = None;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw.clone(), |ctx| {
+                app.render_editor_view(ctx);
+            });
+            let out = ctx.run(raw, |ctx| {
+                app.render_editor_view(ctx);
+            });
+            let bar_rect = app
+                .floating_tool_bar_last_rect
+                .expect("vertical floating bar rect must be recorded");
+            let mut texts = Vec::new();
+            let mut button_centers_x = Vec::new();
+            for clipped in &out.shapes {
+                collect_vertical_bar_shapes(
+                    &clipped.shape,
+                    bar_rect,
+                    &mut texts,
+                    &mut button_centers_x,
+                );
+            }
+
+            let expected_widths: Vec<String> = app
+                .settings
+                .pen_widths
+                .iter()
+                .copied()
+                .take(4)
+                .map(|w| format!("{w:.1}"))
+                .collect();
+            for w_lbl in &expected_widths {
+                let found = texts
+                    .iter()
+                    .find(|(t, _, _)| t == w_lbl)
+                    .unwrap_or_else(|| panic!("{dock:?}: width pill {w_lbl} must render"));
+                assert_eq!(
+                    found.1, 1,
+                    "{dock:?}: width pill {w_lbl} wrapped into {} lines instead of 1",
+                    found.1
+                );
+                assert!(
+                    (found.2 - bar_rect.center().x).abs() <= 2.5,
+                    "{dock:?}: width text {w_lbl} x={} not centered in bar center {}",
+                    found.2,
+                    bar_rect.center().x
+                );
+            }
+
+            assert!(
+                button_centers_x.len() >= 10,
+                "{dock:?}: expected vertical control rects, got {}",
+                button_centers_x.len()
+            );
+            for (r, cx) in &button_centers_x {
+                assert!(
+                    (cx - bar_rect.center().x).abs() <= 2.0,
+                    "{dock:?}: control rect {r:?} center x={cx} is off-center from bar center {}",
+                    bar_rect.center().x
+                );
+            }
         }
     }
 }
