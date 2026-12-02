@@ -671,12 +671,11 @@ impl RustNotesApp {
             }
         }
 
-        // Navbar (Bilah Atas)
-        if !self.render_editor_navbar_bar(ctx, nb_idx) {
+        if self.library.notebooks[nb_idx].pages.is_empty() {
             return;
         }
 
-        // Sidebar Panel (Pages / Bookmarks / Outline)
+        // Sidebar Panel (Pages / Bookmarks / Outline) & Zoom Window (bawah)
         self.render_editor_sidebar(ctx, nb_idx);
         // Floating / Bottom Zoom Window Panel for detailed writing with auto-advance
         if self.canvas_state.show_zoom_window {
@@ -884,8 +883,9 @@ impl RustNotesApp {
                         };
                         let desired_size =
                             Vec2::new(pw * self.canvas_state.zoom, ph * self.canvas_state.zoom);
+                        let top_pad = self.editor_navbar_inset() + 12.0;
                         let default_left = canvas_top_rect.center().x - desired_size.x * 0.5;
-                        let default_top = canvas_top_rect.top() + 24.0;
+                        let default_top = canvas_top_rect.top() + top_pad;
 
                         let min_pan_x =
                             (canvas_top_rect.left() + 80.0 - desired_size.x) - default_left;
@@ -948,7 +948,7 @@ impl RustNotesApp {
                         let scroll_out = scroll_area.show(ui, |ui| {
                             ui.set_min_width(canvas_top_rect.width());
                             ui.vertical_centered(|ui| {
-                                ui.add_space(24.0);
+                                ui.add_space(self.editor_navbar_inset() + 12.0);
                                 let pages_count = self.library.notebooks[nb_idx].pages.len();
                                 let mut clicked_page_idx: Option<usize> = None;
                                 let mut most_visible_page_idx =
@@ -1064,7 +1064,15 @@ impl RustNotesApp {
 
         // Floating Top-Left Undo/Page Capsules & Flexible 4-Sided Floating Quick Tool Bar
         if canvas_top_rect.is_positive() {
-            self.render_floating_tool_bar(ctx, nb_idx, canvas_top_rect);
+            let safe_overlay_rect = Rect::from_min_max(
+                Pos2::new(
+                    canvas_top_rect.left(),
+                    (canvas_top_rect.top() + self.editor_navbar_inset())
+                        .min(canvas_top_rect.bottom()),
+                ),
+                canvas_top_rect.max,
+            );
+            self.render_floating_tool_bar(ctx, nb_idx, safe_overlay_rect);
 
             let pill_frame = || {
                 egui::Frame::NONE
@@ -1075,7 +1083,7 @@ impl RustNotesApp {
                     .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_XS as i8))
             };
 
-            let pill_pos = canvas_top_rect.left_top() + Vec2::new(12.0, 12.0);
+            let pill_pos = safe_overlay_rect.left_top() + Vec2::new(12.0, 8.0);
             egui::Area::new(egui::Id::new("goodnotes_floating_undo_pill"))
                 .fixed_pos(pill_pos)
                 .order(egui::Order::Middle)
@@ -1431,6 +1439,11 @@ impl RustNotesApp {
                 });
         }
 
+        // Floating Editor Navbar Overlay (Order::Middle di atas kanvas agar kertas terlihat di balik transparansi)
+        if !self.render_editor_navbar_bar(ctx, nb_idx) {
+            return;
+        }
+
         // Navbar Popups (Order::Foreground, di atas floating pills) & Editor Modal Dialogs
         self.render_navbar_popups(ctx, nb_idx);
         self.render_editor_modals(ctx, nb_idx);
@@ -1736,5 +1749,38 @@ mod tests {
                 "Floating undo pill must live on Order::Middle"
             );
         }
+    }
+
+    #[test]
+    fn test_floating_editor_navbar_lets_canvas_start_at_top_and_blocks_navbar_scroll() {
+        let ctx = egui::Context::default();
+        let mut app = test_app_with_single_page();
+        app.settings.editor_navbar_accent_enabled = true;
+        app.settings.editor_navbar_accent_color =
+            crate::model::ColorData::from(Color32::TRANSPARENT);
+
+        step_editor(&mut app, &ctx, vec![]);
+        step_editor(&mut app, &ctx, vec![]);
+
+        assert_eq!(
+            app.last_canvas_viewport_rect.top(),
+            0.0,
+            "Canvas CentralPanel must start at y = 0 behind floating navbar"
+        );
+        let navbar_id = egui::Id::new("editor_navbar");
+        let navbar_rect = ctx
+            .memory(|m| m.area_rect(navbar_id))
+            .expect("Floating editor_navbar Area must be registered");
+        assert!(navbar_rect.top() >= 0.0 && navbar_rect.top() <= 16.0);
+        assert!(navbar_rect.height() > 28.0);
+        assert!(
+            !app.can_canvas_receive_scroll(&ctx, Some(navbar_rect.center())),
+            "Wheel scroll over floating editor navbar must not scroll the canvas"
+        );
+        assert_eq!(
+            ctx.layer_id_at(navbar_rect.center()),
+            Some(egui::LayerId::new(egui::Order::Middle, navbar_id)),
+            "Floating editor navbar must render above canvas on Order::Middle"
+        );
     }
 }

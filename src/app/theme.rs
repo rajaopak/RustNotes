@@ -197,6 +197,25 @@ impl UiPalette {
         }
     }
 
+    /// Menghasilkan bayangan mengambang yang diskalakan oleh alpha permukaan.
+    /// Jika `surface_color.a() == 0` (transparan/aditif), mengembalikan `Shadow::NONE`
+    /// agar tidak meninggalkan bayangan kotak di balik bilah transparan.
+    pub fn floating_shadow_scaled(&self, surface_color: Color32) -> Shadow {
+        let a = surface_color.a();
+        if a == 0 {
+            return Shadow::NONE;
+        }
+        let mut s = self.floating_shadow();
+        if a < 255 {
+            let scaled_a = ((s.color.a() as f32) * (a as f32 / 255.0))
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            s.color =
+                Color32::from_rgba_unmultiplied(s.color.r(), s.color.g(), s.color.b(), scaled_a);
+        }
+        s
+    }
+
     pub fn card_shadow(&self) -> Shadow {
         if self.is_dark {
             Shadow {
@@ -223,6 +242,13 @@ impl UiPalette {
         }
         let effective_surface = composite_over(base.bg_canvas_desk, accent_color);
         let dark_surface = relative_luminance(effective_surface) < 0.38;
+        let is_true_additive = accent_color.is_additive() && accent_color != Color32::TRANSPARENT;
+        let is_translucent = !is_true_additive && accent_color.a() < 255;
+        let alpha_ratio = if is_true_additive {
+            1.0
+        } else {
+            accent_color.a() as f32 / 255.0
+        };
         let mut p = *base;
         p.is_dark = dark_surface;
         p.bg_elevated = accent_color;
@@ -230,10 +256,27 @@ impl UiPalette {
             p.text_primary = Color32::from_rgb(245, 247, 250);
             p.text_secondary = blend_color(effective_surface, Color32::WHITE, 0.80);
             p.text_muted = blend_color(effective_surface, Color32::WHITE, 0.62);
-            p.btn_neutral_bg = blend_color(effective_surface, Color32::WHITE, 0.08);
-            p.btn_neutral_hover = blend_color(effective_surface, Color32::WHITE, 0.18);
+            p.btn_neutral_bg = if is_translucent {
+                let a = (24.0 * alpha_ratio).round().clamp(0.0, 255.0) as u8;
+                if a == 0 {
+                    Color32::TRANSPARENT
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, a)
+                }
+            } else {
+                blend_color(effective_surface, Color32::WHITE, 0.08)
+            };
+            p.btn_neutral_hover = if is_translucent {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 40)
+            } else {
+                blend_color(effective_surface, Color32::WHITE, 0.18)
+            };
             p.btn_neutral_text = Color32::from_rgb(245, 247, 250);
-            p.accent_soft_bg = blend_color(effective_surface, Color32::WHITE, 0.24);
+            p.accent_soft_bg = if is_translucent {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 64)
+            } else {
+                blend_color(effective_surface, Color32::WHITE, 0.24)
+            };
             p.border_accent = blend_color(effective_surface, Color32::WHITE, 0.72);
             p.accent_text = Color32::WHITE;
             p.border_subtle = blend_color(effective_surface, Color32::WHITE, 0.12);
@@ -245,10 +288,27 @@ impl UiPalette {
             p.text_primary = ink;
             p.text_secondary = blend_color(effective_surface, ink, 0.76);
             p.text_muted = blend_color(effective_surface, ink, 0.56);
-            p.btn_neutral_bg = blend_color(effective_surface, Color32::BLACK, 0.06);
-            p.btn_neutral_hover = blend_color(effective_surface, Color32::BLACK, 0.14);
+            p.btn_neutral_bg = if is_translucent {
+                let a = (18.0 * alpha_ratio).round().clamp(0.0, 255.0) as u8;
+                if a == 0 {
+                    Color32::TRANSPARENT
+                } else {
+                    Color32::from_rgba_unmultiplied(0, 0, 0, a)
+                }
+            } else {
+                blend_color(effective_surface, Color32::BLACK, 0.06)
+            };
+            p.btn_neutral_hover = if is_translucent {
+                Color32::from_rgba_unmultiplied(0, 0, 0, 28)
+            } else {
+                blend_color(effective_surface, Color32::BLACK, 0.14)
+            };
             p.btn_neutral_text = ink;
-            p.accent_soft_bg = blend_color(effective_surface, Color32::BLACK, 0.18);
+            p.accent_soft_bg = if is_translucent {
+                Color32::from_rgba_unmultiplied(0, 0, 0, 44)
+            } else {
+                blend_color(effective_surface, Color32::BLACK, 0.18)
+            };
             p.border_accent = blend_color(effective_surface, Color32::BLACK, 0.58);
             p.accent_text = Color32::from_rgb(16, 18, 22);
             p.border_subtle = blend_color(effective_surface, Color32::BLACK, 0.10);
@@ -621,6 +681,12 @@ mod tests {
         assert_eq!(transparent_dark.bg_elevated, Color32::TRANSPARENT);
         assert!(transparent_dark.is_dark);
         assert!(transparent_dark.text_primary.r() > 220);
+        assert_eq!(transparent_dark.btn_neutral_bg, Color32::TRANSPARENT);
+        assert_eq!(transparent_light.btn_neutral_bg, Color32::TRANSPARENT);
+        assert_eq!(
+            dark_base.floating_shadow_scaled(Color32::from_rgba_unmultiplied(0, 0, 0, 0)),
+            egui::Shadow::NONE
+        );
 
         let additive = Color32::from_rgba_premultiplied(40, 80, 140, 0);
         let additive_nav = UiPalette::for_editor_navbar(&dark_base, true, additive);

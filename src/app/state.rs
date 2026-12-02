@@ -87,6 +87,7 @@ pub struct RustNotesApp {
     pub(crate) pending_scroll_offset: Option<Vec2>,
     pub(crate) canvas_pan_offset: Vec2,
     pub(crate) last_canvas_viewport_rect: Rect,
+    pub(crate) editor_navbar_height: f32,
 
     // Fase 6: Dirty flag + debounced per-notebook save
     pub(crate) dirty_notebooks: HashSet<String>,
@@ -334,6 +335,7 @@ impl RustNotesApp {
             pending_scroll_offset: None,
             canvas_pan_offset: Vec2::ZERO,
             last_canvas_viewport_rect: Rect::NOTHING,
+            editor_navbar_height: 56.0,
             dirty_notebooks: HashSet::new(),
             last_modified: HashMap::new(),
             show_shortcut_modal: false,
@@ -384,6 +386,10 @@ impl RustNotesApp {
             last_v_key_down: false,
             app_clipboard_win_seq: 0,
         }
+    }
+
+    pub(crate) fn editor_navbar_inset(&self) -> f32 {
+        self.editor_navbar_height.clamp(48.0, 128.0)
     }
 
     pub(crate) const TOAST_ACTION_DURATION: Duration = Duration::from_secs(4);

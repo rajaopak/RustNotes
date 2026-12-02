@@ -76,18 +76,20 @@ impl RustNotesApp {
         let mut return_to_library = false;
         let tools_width = (13.0_f32 * 30.0) + (13.0_f32 * SPACE_XS) + 84.0;
 
-        egui::TopBottomPanel::top("editor_navbar")
-            .frame(
-                egui::Frame::NONE
-                    .fill(base_palette.bg_canvas_desk)
-                    .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8)),
-            )
+        let screen_rect = ctx.screen_rect();
+        let area_pos = Pos2::new(screen_rect.left() + SPACE_MD, screen_rect.top() + SPACE_SM);
+        let area_w = (screen_rect.width() - SPACE_MD * 2.0).max(320.0);
+
+        let area_resp = egui::Area::new(egui::Id::new("editor_navbar"))
+            .fixed_pos(area_pos)
+            .order(egui::Order::Middle)
             .show(ctx, |ui| {
+                ui.set_width(area_w);
                 let floating_frame = egui::Frame::NONE
                     .fill(palette.bg_elevated)
                     .stroke(Stroke::NONE)
                     .corner_radius(RADIUS_LG)
-                    .shadow(base_palette.floating_shadow())
+                    .shadow(base_palette.floating_shadow_scaled(palette.bg_elevated))
                     .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_XS as i8));
 
                 floating_frame.show(ui, |ui| {
@@ -608,6 +610,7 @@ impl RustNotesApp {
                     }
                 });
             });
+        self.editor_navbar_height = area_resp.response.rect.height() + SPACE_SM * 2.0;
 
         if return_to_library {
             let nb_id = notebook_id.clone();
@@ -642,7 +645,10 @@ impl RustNotesApp {
                 .order(egui::Order::Foreground)
                 .collapsible(false)
                 .resizable(false)
-                .anchor(egui::Align2::LEFT_TOP, [44.0, 56.0])
+                .anchor(
+                    egui::Align2::LEFT_TOP,
+                    [44.0, self.editor_navbar_inset() + 4.0],
+                )
                 .frame(theme::floating_card_frame(&palette))
                 .show(ctx, |ui| {
                     ui.set_width(300.0);
@@ -719,9 +725,9 @@ impl RustNotesApp {
             let top_y = if self.settings.floating_tool_bar_visible
                 && self.settings.floating_tool_bar_dock == crate::model::FloatingToolBarDock::Top
             {
-                104.0
+                self.editor_navbar_inset() + 48.0
             } else {
-                56.0
+                self.editor_navbar_inset() + 4.0
             };
             egui::Window::new(lang.tr("Pengaturan Alat & Palet", "Tool & Palette Settings"))
                 .id(egui::Id::new("goodnotes_tool_popup"))
@@ -1259,7 +1265,10 @@ impl RustNotesApp {
             .order(egui::Order::Foreground)
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::RIGHT_TOP, [right_x, 56.0])
+            .anchor(
+                egui::Align2::RIGHT_TOP,
+                [right_x, self.editor_navbar_inset() + 4.0],
+            )
             .frame(theme::floating_card_frame(&palette))
             .show(ctx, |ui| {
                 ui.set_width(276.0);

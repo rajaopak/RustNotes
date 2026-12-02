@@ -29,6 +29,7 @@ impl RustNotesApp {
                         .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_SM as i8)),
                 )
                 .show(ctx, |ui| {
+                    ui.add_space((self.editor_navbar_inset() - SPACE_SM).max(0.0));
                     // Sidebar Tab Selector (Pages, Bookmarks, Outline)
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_XS;

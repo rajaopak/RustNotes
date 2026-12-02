@@ -185,17 +185,18 @@ impl RustNotesApp {
             let new_default_origin_x = v_rect.center().x - pw * clamped_zoom * 0.5;
             self.canvas_pan_offset.x = (anchor.x - page_pt_x * clamped_zoom) - new_default_origin_x;
 
+            let top_pad = self.editor_navbar_inset() + 12.0;
             // Vertical anchor
             match self.view_mode {
                 ViewMode::SinglePage => {
-                    let old_origin_y = v_rect.top() + 24.0 + self.canvas_pan_offset.y;
+                    let old_origin_y = v_rect.top() + top_pad + self.canvas_pan_offset.y;
                     let page_pt_y = (anchor.y - old_origin_y) / old_zoom;
-                    let new_default_origin_y = v_rect.top() + 24.0;
+                    let new_default_origin_y = v_rect.top() + top_pad;
                     self.canvas_pan_offset.y =
                         (anchor.y - page_pt_y * clamped_zoom) - new_default_origin_y;
                 }
                 ViewMode::ContinuousVertical => {
-                    let rel_y = anchor.y - (v_rect.top() + 24.0);
+                    let rel_y = anchor.y - (v_rect.top() + top_pad);
                     let doc_y_old = self.canvas_scroll_offset.y + rel_y;
                     let doc_y_new = doc_y_old * (clamped_zoom / old_zoom);
                     let new_scroll_y = (doc_y_new - rel_y).max(0.0);
