@@ -1013,13 +1013,6 @@ pub fn icon_button(
         } else {
             palette.btn_neutral_bg
         };
-        let stroke = if active {
-            Stroke::new(1.0_f32, palette.border_accent)
-        } else if hovered {
-            Stroke::new(1.0_f32, palette.border_strong)
-        } else {
-            Stroke::new(1.0_f32, palette.border_subtle)
-        };
         let fg = if active {
             palette.accent_text
         } else if hovered {
@@ -1028,7 +1021,7 @@ pub fn icon_button(
             palette.text_secondary
         };
         ui.painter()
-            .rect(rect, RADIUS_MD, fill, stroke, StrokeKind::Inside);
+            .rect(rect, RADIUS_MD, fill, Stroke::NONE, StrokeKind::Inside);
         paint_icon(ui.painter(), rect.center(), icon_px, fg, icon);
     }
     resp
@@ -1062,13 +1055,6 @@ pub fn icon_text_button(
         } else {
             palette.btn_neutral_bg
         };
-        let stroke = if active {
-            Stroke::new(1.0_f32, palette.border_accent)
-        } else if hovered {
-            Stroke::new(1.0_f32, palette.border_strong)
-        } else {
-            Stroke::new(1.0_f32, palette.border_subtle)
-        };
         let fg = if active {
             palette.accent_text
         } else {
@@ -1082,7 +1068,7 @@ pub fn icon_text_button(
             palette.text_secondary
         };
         ui.painter()
-            .rect(rect, RADIUS_MD, fill, stroke, StrokeKind::Inside);
+            .rect(rect, RADIUS_MD, fill, Stroke::NONE, StrokeKind::Inside);
         let total_inner_w = icon_sz + gap + galley.size().x;
         let start_x = rect.center().x - total_inner_w * 0.5;
         let ic_center = Pos2::new(start_x + icon_sz * 0.5, rect.center().y);

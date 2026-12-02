@@ -113,12 +113,12 @@ impl UiPalette {
             bg_card_selected: Color32::from_rgb(29, 42, 63), // #1D2A3F
             bg_elevated: Color32::from_rgba_unmultiplied(26, 26, 29, 246),
             bg_input: Color32::from_rgb(17, 17, 19), // #111113
-            border_subtle: Color32::from_rgba_unmultiplied(237, 237, 237, 22),
-            border_strong: Color32::from_rgba_unmultiplied(237, 237, 237, 44),
+            border_subtle: Color32::from_rgb(36, 36, 40), // #242428 (opaque hairline, avoids gamma inflation)
+            border_strong: Color32::from_rgb(54, 54, 60), // #36363C
             border_accent: Color32::from_rgb(75, 137, 220), // #4B89DC
             text_primary: Color32::from_rgb(237, 237, 237), // #EDEDED
             text_secondary: Color32::from_rgb(164, 164, 170), // #A4A4AA
-            text_muted: Color32::from_rgb(133, 133, 139),   // #85858B
+            text_muted: Color32::from_rgb(133, 133, 139), // #85858B
             text_on_accent: Color32::WHITE,
             accent: Color32::from_rgb(59, 122, 209), // #3B7AD1
             accent_soft_bg: Color32::from_rgb(30, 46, 71), // #1E2E47
@@ -150,12 +150,12 @@ impl UiPalette {
             bg_card_selected: Color32::from_rgb(228, 238, 249), // #E4EEF9
             bg_elevated: Color32::from_rgba_unmultiplied(253, 252, 250, 250),
             bg_input: Color32::WHITE,
-            border_subtle: Color32::from_rgba_unmultiplied(28, 25, 23, 24),
-            border_strong: Color32::from_rgba_unmultiplied(28, 25, 23, 48),
-            border_accent: Color32::from_rgb(37, 84, 143), // #25548F
-            text_primary: Color32::from_rgb(28, 25, 23),   // #1C1917
-            text_secondary: Color32::from_rgb(87, 83, 78), // #57534E
-            text_muted: Color32::from_rgb(115, 109, 102),  // #736D66
+            border_subtle: Color32::from_rgb(228, 224, 215), // #E4E0D7
+            border_strong: Color32::from_rgb(206, 200, 190), // #CEC8BE
+            border_accent: Color32::from_rgb(37, 84, 143),   // #25548F
+            text_primary: Color32::from_rgb(28, 25, 23),     // #1C1917
+            text_secondary: Color32::from_rgb(87, 83, 78),   // #57534E
+            text_muted: Color32::from_rgb(115, 109, 102),    // #736D66
             text_on_accent: Color32::WHITE,
             accent: Color32::from_rgb(37, 84, 143), // #25548F
             accent_soft_bg: Color32::from_rgb(228, 238, 249), // #E4EEF9
@@ -181,7 +181,12 @@ impl UiPalette {
 
     pub fn floating_shadow(&self) -> Shadow {
         if self.is_dark {
-            Shadow::NONE
+            Shadow {
+                offset: [0, 4],
+                blur: 16,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+            }
         } else {
             Shadow {
                 offset: [0, 4],
@@ -194,7 +199,12 @@ impl UiPalette {
 
     pub fn card_shadow(&self) -> Shadow {
         if self.is_dark {
-            Shadow::NONE
+            Shadow {
+                offset: [0, 2],
+                blur: 8,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(0, 0, 0, 64),
+            }
         } else {
             Shadow {
                 offset: [0, 1],
@@ -226,8 +236,8 @@ impl UiPalette {
             p.accent_soft_bg = blend_color(effective_surface, Color32::WHITE, 0.24);
             p.border_accent = blend_color(effective_surface, Color32::WHITE, 0.72);
             p.accent_text = Color32::WHITE;
-            p.border_subtle = Color32::from_rgba_unmultiplied(255, 255, 255, 30);
-            p.border_strong = Color32::from_rgba_unmultiplied(255, 255, 255, 62);
+            p.border_subtle = blend_color(effective_surface, Color32::WHITE, 0.12);
+            p.border_strong = blend_color(effective_surface, Color32::WHITE, 0.24);
             p.ribbon = Color32::from_rgb(242, 198, 79);
             p.ribbon_soft_bg = Color32::from_rgba_unmultiplied(242, 198, 79, 44);
         } else {
@@ -241,8 +251,8 @@ impl UiPalette {
             p.accent_soft_bg = blend_color(effective_surface, Color32::BLACK, 0.18);
             p.border_accent = blend_color(effective_surface, Color32::BLACK, 0.58);
             p.accent_text = Color32::from_rgb(16, 18, 22);
-            p.border_subtle = Color32::from_rgba_unmultiplied(24, 26, 31, 32);
-            p.border_strong = Color32::from_rgba_unmultiplied(24, 26, 31, 64);
+            p.border_subtle = blend_color(effective_surface, Color32::BLACK, 0.10);
+            p.border_strong = blend_color(effective_surface, Color32::BLACK, 0.20);
             p.ribbon = Color32::from_rgb(154, 103, 0);
             p.ribbon_soft_bg = Color32::from_rgba_unmultiplied(154, 103, 0, 34);
         }
@@ -311,7 +321,7 @@ pub fn setup_rustnotes_theme(ctx: &egui::Context, theme_mode: ThemeMode) {
 
     visuals.panel_fill = p.bg_panel;
     visuals.window_fill = p.bg_card;
-    visuals.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.window_stroke = Stroke::NONE;
     visuals.window_corner_radius = CornerRadius::same(RADIUS_XL as u8);
     visuals.window_shadow = p.floating_shadow();
     visuals.menu_corner_radius = CornerRadius::same(RADIUS_LG as u8);
@@ -322,36 +332,36 @@ pub fn setup_rustnotes_theme(ctx: &egui::Context, theme_mode: ThemeMode) {
     let btn_radius = CornerRadius::same(RADIUS_MD as u8);
     visuals.widgets.noninteractive.bg_fill = p.bg_card;
     visuals.widgets.noninteractive.weak_bg_fill = p.bg_raised;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     visuals.widgets.noninteractive.corner_radius = btn_radius;
 
     visuals.widgets.inactive.bg_fill = p.btn_neutral_bg;
     visuals.widgets.inactive.weak_bg_fill = p.btn_neutral_bg;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.btn_neutral_text);
     visuals.widgets.inactive.corner_radius = btn_radius;
 
     visuals.widgets.hovered.bg_fill = p.btn_neutral_hover;
     visuals.widgets.hovered.weak_bg_fill = p.btn_neutral_hover;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border_strong);
+    visuals.widgets.hovered.bg_stroke = Stroke::NONE;
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     visuals.widgets.hovered.corner_radius = btn_radius;
 
     visuals.widgets.active.bg_fill = p.accent_soft_bg;
     visuals.widgets.active.weak_bg_fill = p.accent_soft_bg;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.border_accent);
+    visuals.widgets.active.bg_stroke = Stroke::NONE;
     visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     visuals.widgets.active.corner_radius = btn_radius;
 
     visuals.widgets.open.bg_fill = p.bg_raised;
     visuals.widgets.open.weak_bg_fill = p.bg_raised;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border_strong);
+    visuals.widgets.open.bg_stroke = Stroke::NONE;
     visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     visuals.widgets.open.corner_radius = btn_radius;
 
     visuals.selection.bg_fill = p.accent_soft_bg;
-    visuals.selection.stroke = Stroke::new(1.0_f32, p.border_accent);
+    visuals.selection.stroke = Stroke::NONE;
 
     let heading_family = ui_medium_family(ctx);
 
@@ -399,7 +409,7 @@ pub fn ui_medium_family(ctx: &egui::Context) -> FontFamily {
 pub fn floating_card_frame(palette: &UiPalette) -> egui::Frame {
     egui::Frame::new()
         .fill(palette.bg_elevated)
-        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+        .stroke(Stroke::NONE)
         .corner_radius(RADIUS_LG)
         .shadow(palette.floating_shadow())
         .inner_margin(Margin::same(SPACE_MD as i8))
@@ -409,7 +419,7 @@ pub fn floating_card_frame(palette: &UiPalette) -> egui::Frame {
 pub fn modal_frame(palette: &UiPalette) -> egui::Frame {
     egui::Frame::new()
         .fill(palette.bg_card)
-        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+        .stroke(Stroke::NONE)
         .corner_radius(RADIUS_XL)
         .shadow(palette.floating_shadow())
         .inner_margin(Margin::same(SPACE_XL as i8))
@@ -431,11 +441,11 @@ pub fn ui_mono(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, FontFamily::Monospace))
 }
 
-/// Menggambar keycap pintasan keyboard taktil dengan border hairline & teks monospace.
+/// Menggambar keycap pintasan keyboard taktil tanpa outline, menggunakan kontras permukaan `bg_input`.
 pub fn paint_keycap(ui: &mut egui::Ui, palette: &UiPalette, key_text: &str) -> egui::Response {
     egui::Frame::new()
         .fill(palette.bg_input)
-        .stroke(Stroke::new(1.0_f32, palette.border_strong))
+        .stroke(Stroke::NONE)
         .corner_radius(RADIUS_SM)
         .inner_margin(Margin::symmetric(SPACE_SM as i8, 3))
         .show(ui, |ui| {
@@ -463,19 +473,13 @@ pub fn paint_keycap_button(
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if ui.is_rect_visible(rect) {
-        let (fill, stroke) = if resp.hovered() {
-            (
-                palette.bg_card_hover,
-                Stroke::new(1.0_f32, palette.border_accent),
-            )
+        let fill = if resp.hovered() {
+            palette.bg_card_hover
         } else {
-            (
-                palette.bg_input,
-                Stroke::new(1.0_f32, palette.border_strong),
-            )
+            palette.bg_input
         };
         ui.painter()
-            .rect(rect, RADIUS_SM, fill, stroke, StrokeKind::Inside);
+            .rect(rect, RADIUS_SM, fill, Stroke::NONE, StrokeKind::Inside);
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -505,7 +509,7 @@ pub fn primary_action_button(
     )
 }
 
-/// Tombol aksi sekunder netral (tinggi 32px, radius 8px, permukaan raised + hairline).
+/// Tombol aksi sekunder netral (tinggi 32px, radius 8px, permukaan raised tanpa outline).
 pub fn secondary_action_button(
     ui: &mut egui::Ui,
     palette: &UiPalette,
@@ -519,7 +523,7 @@ pub fn secondary_action_button(
                 .color(palette.btn_neutral_text),
         )
         .fill(palette.btn_neutral_bg)
-        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+        .stroke(Stroke::NONE)
         .corner_radius(RADIUS_MD)
         .min_size(Vec2::new(min_width, ROW_COMPACT)),
     )
@@ -622,5 +626,28 @@ mod tests {
         let additive_nav = UiPalette::for_editor_navbar(&dark_base, true, additive);
         assert_eq!(additive_nav.bg_elevated, additive);
         assert!(additive_nav.bg_elevated.is_additive());
+    }
+
+    #[test]
+    fn test_borderless_chrome_visuals_and_opaque_divider_tokens() {
+        let dark = UiPalette::dark();
+        let light = UiPalette::light();
+        let navy_nav = UiPalette::for_editor_navbar(&dark, true, Color32::from_rgb(34, 62, 98));
+        for pal in [&dark, &light, &navy_nav] {
+            assert_eq!(pal.border_subtle.a(), 255);
+            assert_eq!(pal.border_strong.a(), 255);
+        }
+
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let ctx = egui::Context::default();
+            let _ = ctx.run(Default::default(), |ctx| {
+                setup_rustnotes_theme(ctx, mode);
+            });
+            let s = ctx.style();
+            assert_eq!(s.visuals.window_stroke, Stroke::NONE);
+            assert_eq!(s.visuals.widgets.inactive.bg_stroke, Stroke::NONE);
+            assert_eq!(s.visuals.widgets.hovered.bg_stroke, Stroke::NONE);
+            assert_eq!(s.visuals.widgets.active.bg_stroke, Stroke::NONE);
+        }
     }
 }
