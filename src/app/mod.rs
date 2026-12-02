@@ -140,7 +140,7 @@ impl eframe::App for RustNotesApp {
             };
             let banner_frame = egui::Frame::new()
                 .fill(palette.bg_elevated)
-                .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                .stroke(Stroke::NONE)
                 .inner_margin(Margin::symmetric(SPACE_LG as i8, SPACE_XS as i8));
             egui::TopBottomPanel::bottom("status_banner")
                 .frame(banner_frame)

@@ -85,7 +85,7 @@ impl RustNotesApp {
             .show(ctx, |ui| {
                 let floating_frame = egui::Frame::NONE
                     .fill(palette.bg_elevated)
-                    .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                    .stroke(Stroke::NONE)
                     .corner_radius(RADIUS_LG)
                     .shadow(base_palette.floating_shadow())
                     .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_XS as i8));
@@ -142,13 +142,7 @@ impl RustNotesApp {
                             } else {
                                 Color32::TRANSPARENT
                             };
-                            let stroke = if active {
-                                Stroke::new(1.0_f32, palette.border_accent)
-                            } else if hovered {
-                                Stroke::new(1.0_f32, palette.border_subtle)
-                            } else {
-                                Stroke::NONE
-                            };
+                            let stroke = Stroke::NONE;
                             let fg = if active {
                                 palette.accent_text
                             } else {
@@ -280,13 +274,7 @@ impl RustNotesApp {
                             } else {
                                 palette.btn_neutral_bg
                             };
-                            let stroke = if is_bm {
-                                Stroke::new(1.0_f32, palette.ribbon)
-                            } else if hovered {
-                                Stroke::new(1.0_f32, palette.border_strong)
-                            } else {
-                                Stroke::new(1.0_f32, palette.border_subtle)
-                            };
+                            let stroke = Stroke::NONE;
                             let fg = if is_bm {
                                 palette.ribbon
                             } else if hovered {
@@ -542,7 +530,7 @@ impl RustNotesApp {
                                     .color(palette.btn_neutral_text),
                             )
                             .fill(palette.btn_neutral_bg)
-                            .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                            .stroke(Stroke::NONE)
                             .corner_radius(RADIUS_MD)
                             .min_size(Vec2::new(72.0, ROW_COMPACT));
                             if ui
@@ -776,14 +764,7 @@ impl RustNotesApp {
                             } else {
                                 palette.btn_neutral_bg
                             })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if is_sel {
-                                    palette.border_accent
-                                } else {
-                                    palette.border_subtle
-                                },
-                            ))
+                            .stroke(Stroke::NONE)
                             .corner_radius(RADIUS_MD)
                             .min_size(Vec2::new(56.0, 28.0));
                             let resp = ui.add(btn);
@@ -860,14 +841,7 @@ impl RustNotesApp {
                             } else {
                                 palette.btn_neutral_bg
                             })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if is_sel {
-                                    palette.border_accent
-                                } else {
-                                    palette.border_subtle
-                                },
-                            ))
+                            .stroke(Stroke::NONE)
                             .corner_radius(RADIUS_MD)
                             .min_size(Vec2::new(68.0, 28.0));
                             if ui.add(btn).clicked() {
@@ -1047,7 +1021,7 @@ impl RustNotesApp {
                                         .color(palette.btn_neutral_text),
                                 )
                                 .fill(palette.btn_neutral_bg)
-                                .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                                .stroke(Stroke::NONE)
                                 .corner_radius(RADIUS_MD)
                                 .min_size(Vec2::new(100.0, 28.0));
                                 if ui
@@ -1736,7 +1710,7 @@ impl RustNotesApp {
                             .color(palette.btn_neutral_text),
                         )
                         .fill(palette.btn_neutral_bg)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .stroke(Stroke::NONE)
                         .corner_radius(RADIUS_SM)
                         .min_size(Vec2::new(48.0, 26.0));
                         if ui
@@ -2069,13 +2043,7 @@ impl RustNotesApp {
         } else {
             palette.btn_neutral_bg
         };
-        let pill_stroke = if open {
-            Stroke::new(1.0_f32, palette.border_accent)
-        } else if hovered {
-            Stroke::new(1.0_f32, palette.border_strong)
-        } else {
-            Stroke::new(1.0_f32, palette.border_subtle)
-        };
+        let pill_stroke = Stroke::NONE;
         let pill_fg = if open {
             palette.accent_text
         } else {
@@ -2182,14 +2150,7 @@ impl RustNotesApp {
                 } else {
                     palette.btn_neutral_bg
                 })
-                .stroke(Stroke::new(
-                    1.0_f32,
-                    if is_sel {
-                        palette.border_accent
-                    } else {
-                        palette.border_subtle
-                    },
-                ))
+                .stroke(Stroke::NONE)
                 .corner_radius(RADIUS_MD)
                 .min_size(Vec2::new(82.0, 28.0));
                 if ui.add(btn).clicked() {

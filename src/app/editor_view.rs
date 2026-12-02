@@ -682,7 +682,7 @@ impl RustNotesApp {
                 .frame(
                     egui::Frame::NONE
                         .fill(palette.bg_card)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .stroke(Stroke::NONE)
                         .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8)),
                 )
                 .show(ctx, |ui| {
@@ -818,14 +818,7 @@ impl RustNotesApp {
                             } else {
                                 palette.btn_neutral_bg
                             })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if is_sel {
-                                    palette.border_accent
-                                } else {
-                                    palette.border_subtle
-                                },
-                            ))
+                            .stroke(Stroke::NONE)
                             .corner_radius(RADIUS_SM)
                             .min_size(Vec2::new(42.0, 26.0));
                             if ui.add(scale_btn).clicked() {
@@ -1071,7 +1064,7 @@ impl RustNotesApp {
             let pill_frame = || {
                 egui::Frame::NONE
                     .fill(palette.bg_elevated)
-                    .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                    .stroke(Stroke::NONE)
                     .corner_radius(RADIUS_LG)
                     .shadow(palette.floating_shadow())
                     .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_XS as i8))

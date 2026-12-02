@@ -177,7 +177,7 @@ impl RustNotesApp {
             .show(ctx, |ui| {
                 egui::Frame::NONE
                     .fill(pal.bg_elevated)
-                    .stroke(Stroke::new(1.0_f32, pal.border_subtle))
+                    .stroke(Stroke::NONE)
                     .corner_radius(RADIUS_LG)
                     .shadow(pal.floating_shadow())
                     .inner_margin(egui::Margin::symmetric(8, 6))
@@ -1161,13 +1161,7 @@ impl RustNotesApp {
                     } else {
                         pal.btn_neutral_bg
                     };
-                    let border = if is_sel {
-                        Stroke::new(1.0_f32, pal.border_accent)
-                    } else if hovered {
-                        Stroke::new(1.0_f32, pal.border_strong)
-                    } else {
-                        Stroke::new(1.0_f32, pal.border_subtle)
-                    };
+                    let border = Stroke::NONE;
                     let fg = if is_sel {
                         pal.accent_text
                     } else {
@@ -1306,13 +1300,7 @@ impl RustNotesApp {
             } else {
                 pal.btn_neutral_bg
             };
-            let border = if selected {
-                Stroke::new(1.0_f32, pal.border_accent)
-            } else if hovered {
-                Stroke::new(1.0_f32, pal.border_strong)
-            } else {
-                Stroke::new(1.0_f32, pal.border_subtle)
-            };
+            let border = Stroke::NONE;
             ui.painter()
                 .rect(rect, RADIUS_MD, bg, border, StrokeKind::Inside);
             ui.painter().text(

@@ -25,7 +25,7 @@ impl RustNotesApp {
                 .frame(
                     egui::Frame::NONE
                         .fill(palette.bg_sidebar)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .stroke(Stroke::NONE)
                         .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_SM as i8)),
                 )
                 .show(ctx, |ui| {
@@ -63,13 +63,7 @@ impl RustNotesApp {
                                 } else {
                                     Color32::TRANSPARENT
                                 };
-                                let border = if is_sel {
-                                    Stroke::new(1.0_f32, palette.border_accent)
-                                } else if hovered {
-                                    Stroke::new(1.0_f32, palette.border_subtle)
-                                } else {
-                                    Stroke::NONE
-                                };
+                                let border = Stroke::NONE;
                                 let fg = if is_sel {
                                     palette.accent_text
                                 } else if hovered {
@@ -860,24 +854,21 @@ impl RustNotesApp {
                                                 }
                                             }
 
-                                            // Border highlight for active page or selected pages
+                                            // Border highlight hanya untuk halaman aktif atau terpilih
                                             let is_thumb_selected = self.thumb_selected_pages.contains(&p_i);
-                                            let border_color = if is_thumb_selected {
-                                                palette.border_accent
-                                            } else if is_active {
-                                                palette.accent
-                                            } else if resp.hovered() {
-                                                palette.border_strong
-                                            } else {
-                                                palette.border_subtle
-                                            };
-                                            let border_w = if is_active || is_thumb_selected { 2.0_f32 } else { 1.0_f32 };
-                                            painter.rect_stroke(
-                                                rect,
-                                                RADIUS_SM,
-                                                Stroke::new(border_w, border_color),
-                                                StrokeKind::Outside,
-                                            );
+                                            if is_thumb_selected || is_active {
+                                                let border_color = if is_thumb_selected {
+                                                    palette.border_accent
+                                                } else {
+                                                    palette.accent
+                                                };
+                                                painter.rect_stroke(
+                                                    rect,
+                                                    RADIUS_SM,
+                                                    Stroke::new(2.0_f32, border_color),
+                                                    StrokeKind::Outside,
+                                                );
+                                            }
 
                                             if resp.clicked() {
                                                 if self.thumb_select_mode {

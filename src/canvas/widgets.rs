@@ -40,7 +40,7 @@ impl FloatingToolbarStyle {
         Self {
             bg_color: pal.bg_elevated,
             border_color: pal.border_subtle,
-            border_stroke: Stroke::new(1.0_f32, pal.border_subtle),
+            border_stroke: Stroke::NONE,
             primary_text_color: pal.text_primary,
             secondary_text_color: pal.text_secondary,
             inactive_btn_bg: pal.btn_neutral_bg,
