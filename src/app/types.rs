@@ -189,3 +189,25 @@ pub const PAPER_COLOR_PRESETS: [(&str, &str, Color32); 7] = [
         Color32::from_rgb(24, 24, 27),
     ),
 ];
+
+pub const NAVBAR_ACCENT_PRESETS: [(&str, &str, Color32); 7] = [
+    ("Navy Klasik", "Classic Navy", Color32::from_rgb(34, 62, 98)),
+    ("Tinta Malam", "Midnight Ink", Color32::from_rgb(27, 43, 72)),
+    ("Hijau Pinus", "Forest Pine", Color32::from_rgb(31, 74, 62)),
+    (
+        "Kulit Burgundi",
+        "Burgundy Leather",
+        Color32::from_rgb(94, 39, 51),
+    ),
+    (
+        "Espresso Hangat",
+        "Warm Espresso",
+        Color32::from_rgb(71, 53, 42),
+    ),
+    ("Indigo Batu", "Slate Indigo", Color32::from_rgb(59, 58, 94)),
+    (
+        "Baja Grafit",
+        "Graphite Steel",
+        Color32::from_rgb(45, 55, 68),
+    ),
+];

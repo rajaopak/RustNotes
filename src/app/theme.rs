@@ -204,6 +204,79 @@ impl UiPalette {
             }
         }
     }
+
+    /// Menurunkan palet khusus bilah navbar editor dengan kontras otomatis berdasarkan luminansi
+    /// warna aksen. Saat `accent_enabled == false`, mengembalikan palet tema dasar (`base`).
+    pub fn for_editor_navbar(base: &Self, accent_enabled: bool, accent_color: Color32) -> Self {
+        if !accent_enabled {
+            return *base;
+        }
+        let surface = Color32::from_rgb(accent_color.r(), accent_color.g(), accent_color.b());
+        let dark_surface = relative_luminance(surface) < 0.38;
+        let mut p = *base;
+        p.is_dark = dark_surface;
+        p.bg_elevated = surface;
+        if dark_surface {
+            p.text_primary = Color32::from_rgb(245, 247, 250);
+            p.text_secondary = blend_color(surface, Color32::WHITE, 0.80);
+            p.text_muted = blend_color(surface, Color32::WHITE, 0.62);
+            p.btn_neutral_bg = blend_color(surface, Color32::WHITE, 0.08);
+            p.btn_neutral_hover = blend_color(surface, Color32::WHITE, 0.18);
+            p.btn_neutral_text = Color32::from_rgb(245, 247, 250);
+            p.accent_soft_bg = blend_color(surface, Color32::WHITE, 0.24);
+            p.border_accent = blend_color(surface, Color32::WHITE, 0.72);
+            p.accent_text = Color32::WHITE;
+            p.border_subtle = Color32::from_rgba_unmultiplied(255, 255, 255, 30);
+            p.border_strong = Color32::from_rgba_unmultiplied(255, 255, 255, 62);
+            p.ribbon = Color32::from_rgb(242, 198, 79);
+            p.ribbon_soft_bg = Color32::from_rgba_unmultiplied(242, 198, 79, 44);
+        } else {
+            let ink = Color32::from_rgb(24, 26, 31);
+            p.text_primary = ink;
+            p.text_secondary = blend_color(surface, ink, 0.76);
+            p.text_muted = blend_color(surface, ink, 0.56);
+            p.btn_neutral_bg = blend_color(surface, Color32::BLACK, 0.06);
+            p.btn_neutral_hover = blend_color(surface, Color32::BLACK, 0.14);
+            p.btn_neutral_text = ink;
+            p.accent_soft_bg = blend_color(surface, Color32::BLACK, 0.18);
+            p.border_accent = blend_color(surface, Color32::BLACK, 0.58);
+            p.accent_text = Color32::from_rgb(16, 18, 22);
+            p.border_subtle = Color32::from_rgba_unmultiplied(24, 26, 31, 32);
+            p.border_strong = Color32::from_rgba_unmultiplied(24, 26, 31, 64);
+            p.ribbon = Color32::from_rgb(154, 103, 0);
+            p.ribbon_soft_bg = Color32::from_rgba_unmultiplied(154, 103, 0, 34);
+        }
+        p
+    }
+}
+
+fn srgb_channel_to_linear(c: u8) -> f32 {
+    let s = c as f32 / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(c: Color32) -> f32 {
+    0.2126 * srgb_channel_to_linear(c.r())
+        + 0.7152 * srgb_channel_to_linear(c.g())
+        + 0.0722 * srgb_channel_to_linear(c.b())
+}
+
+fn blend_color(bg: Color32, fg: Color32, alpha: f32) -> Color32 {
+    let t = alpha.clamp(0.0, 1.0);
+    let mix = |a: u8, b: u8| -> u8 {
+        ((1.0 - t) * a as f32 + t * b as f32)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(
+        mix(bg.r(), fg.r()),
+        mix(bg.g(), fg.g()),
+        mix(bg.b(), fg.b()),
+    )
 }
 
 pub fn setup_rustnotes_theme(ctx: &egui::Context, theme_mode: ThemeMode) {
@@ -431,5 +504,37 @@ mod tests {
         assert!(rgb_contrast_distance(dark.ribbon, dark.bg_elevated) > 150);
         assert!(rgb_contrast_distance(light.ribbon, light.bg_card) > 150);
         assert!(rgb_contrast_distance(light.ribbon, light.bg_elevated) > 150);
+    }
+
+    #[test]
+    fn test_editor_navbar_palette_adapts_contrast_and_respects_toggle() {
+        let dark_base = UiPalette::dark();
+        let light_base = UiPalette::light();
+        let classic_navy = Color32::from_rgb(34, 62, 98);
+
+        // Saat aksen dimatikan, palet navbar harus mengikuti tema dasar (Dark / Light)
+        let dark_off = UiPalette::for_editor_navbar(&dark_base, false, classic_navy);
+        assert_eq!(dark_off.bg_elevated, dark_base.bg_elevated);
+        assert_eq!(dark_off.text_primary, dark_base.text_primary);
+
+        let light_off = UiPalette::for_editor_navbar(&light_base, false, classic_navy);
+        assert_eq!(light_off.bg_elevated, light_base.bg_elevated);
+        assert_eq!(light_off.text_primary, light_base.text_primary);
+
+        // Saat aksen Navy aktif pada tema Dark maupun Light, permukaan Navy memakai teks terang berkontras tinggi
+        for base in [&dark_base, &light_base] {
+            let navy_nav = UiPalette::for_editor_navbar(base, true, classic_navy);
+            assert_eq!(navy_nav.bg_elevated, classic_navy);
+            assert!(navy_nav.is_dark);
+            assert!(rgb_contrast_distance(navy_nav.text_primary, navy_nav.bg_elevated) > 400);
+            assert!(rgb_contrast_distance(navy_nav.ribbon, navy_nav.bg_elevated) > 200);
+        }
+
+        // Saat warna aksen kustom terang dipilih, teks otomatis menjadi gelap berkontras tinggi
+        let warm_sand = Color32::from_rgb(244, 237, 225);
+        let light_accent = UiPalette::for_editor_navbar(&dark_base, true, warm_sand);
+        assert_eq!(light_accent.bg_elevated, warm_sand);
+        assert!(!light_accent.is_dark);
+        assert!(rgb_contrast_distance(light_accent.text_primary, light_accent.bg_elevated) > 450);
     }
 }
