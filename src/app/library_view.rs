@@ -1,16 +1,24 @@
-use super::cover::{draw_goodnotes_cover, fit_title_to_width};
+use super::cover::{draw_rustnotes_cover, fit_title_to_width};
+use super::icons::{
+    Icon, icon_button, icon_text_button, paint_empty_state_illustration, paint_icon,
+};
 use super::library_layout::{
     can_move_folder_into, compute_folder_grid, compute_responsive_grid, folder_breadcrumb_chain,
     folder_path_label, format_relative_time, notebook_has_pdf_pages, sort_notebook_items,
 };
 use super::state::RustNotesApp;
-use super::theme::UiPalette;
+use super::theme::{
+    RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_COMPACT, ROW_DEFAULT, SIDEBAR_LIBRARY_COLLAPSED,
+    SIDEBAR_LIBRARY_WIDTH, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, TYPE_BODY,
+    TYPE_HEADING, TYPE_META, TYPE_SECONDARY, TYPE_TITLE, UiPalette, danger_action_button,
+    floating_card_frame, primary_action_button, secondary_action_button, ui_medium, ui_mono,
+};
 use super::types::{LibraryDragPayload, LibraryFilter, LibrarySortBy, LibraryViewStyle, NavView};
-use crate::model::Notebook;
+use crate::model::{AppLanguage, Notebook, ThemeMode};
 use crate::storage::{app_storage_dir, export_notebook_to_rnote};
 use eframe::egui::{
-    self, Align, Button, Color32, CornerRadius, FontId, Layout, Order, Pos2, Rect, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, Vec2,
+    self, Align, Color32, CornerRadius, FontId, Layout, Order, Pos2, Rect, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, Vec2,
 };
 
 impl RustNotesApp {
@@ -125,13 +133,17 @@ impl RustNotesApp {
 
         let viewport_w = ctx.screen_rect().width();
         let compact_sidebar = self.library_sidebar_collapsed || viewport_w < 720.0;
-        let sidebar_w = if compact_sidebar { 62.0 } else { 232.0 };
+        let sidebar_w = if compact_sidebar {
+            SIDEBAR_LIBRARY_COLLAPSED
+        } else {
+            SIDEBAR_LIBRARY_WIDTH
+        };
 
         let mut drop_to_root = false;
         let mut drop_to_favorites = false;
         let mut drop_to_trash = false;
 
-        // Left Sidebar (MY LIBRARY + Recent + Open Now + Utilities)
+        // Left Sidebar (My library + Open now + Utilities)
         egui::SidePanel::left("library_sidebar")
             .resizable(false)
             .exact_width(sidebar_w)
@@ -140,43 +152,53 @@ impl RustNotesApp {
                     .fill(palette.bg_sidebar)
                     .stroke(Stroke::new(1.0_f32, palette.border_subtle))
                     .inner_margin(egui::Margin::symmetric(
-                        if compact_sidebar { 6 } else { 12 },
-                        14,
+                        if compact_sidebar {
+                            SPACE_SM as i8
+                        } else {
+                            SPACE_MD as i8
+                        },
+                        SPACE_LG as i8,
                     )),
             )
             .show(ctx, |ui| {
                 // Header Brand & Collapse Toggle
                 ui.horizontal(|ui| {
                     if !compact_sidebar {
-                        ui.label(RichText::new("📖").size(22.0));
-                        ui.heading(
-                            RichText::new("RustNotes")
-                                .size(21.0)
-                                .strong()
-                                .color(palette.text_primary),
+                        let (logo_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                        paint_icon(
+                            ui.painter(),
+                            logo_rect.center(),
+                            20.0,
+                            palette.text_primary,
+                            Icon::BrandNotebook,
+                        );
+                        ui.add_space(SPACE_XS);
+                        ui.label(
+                            ui_medium(ctx, "RustNotes", TYPE_HEADING).color(palette.text_primary),
                         );
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let toggle_icon = if compact_sidebar { "»" } else { "«" };
-                        let toggle_tip = if compact_sidebar {
-                            lang.tr("Perluas Sidebar", "Expand Sidebar")
+                        let toggle_icon = if compact_sidebar {
+                            Icon::ChevronRight
                         } else {
-                            lang.tr("Perkecil Sidebar", "Collapse Sidebar")
+                            Icon::ChevronLeft
                         };
-                        if ui
-                            .add(
-                                Button::new(
-                                    RichText::new(toggle_icon)
-                                        .size(13.0)
-                                        .strong()
-                                        .color(palette.text_secondary),
-                                )
-                                .fill(palette.btn_neutral_bg)
-                                .corner_radius(6.0)
-                                .min_size(Vec2::new(26.0, 26.0)),
-                            )
-                            .on_hover_text(toggle_tip)
-                            .clicked()
+                        let toggle_tip = if compact_sidebar {
+                            lang.tr("Perluas sidebar", "Expand sidebar")
+                        } else {
+                            lang.tr("Perkecil sidebar", "Collapse sidebar")
+                        };
+                        if icon_button(
+                            ui,
+                            &palette,
+                            toggle_icon,
+                            false,
+                            Vec2::splat(ROW_COMPACT),
+                            14.0,
+                        )
+                        .on_hover_text(toggle_tip)
+                        .clicked()
                         {
                             self.library_sidebar_collapsed = !self.library_sidebar_collapsed;
                         }
@@ -184,24 +206,14 @@ impl RustNotesApp {
                 });
 
                 if !compact_sidebar {
+                    ui.add_space(SPACE_2XL);
                     ui.label(
-                        RichText::new(lang.tr(
-                            "Buku Catatan Native Windows",
-                            "Pure Native Windows Notebook",
-                        ))
-                        .size(11.0)
-                        .color(palette.text_muted),
-                    );
-                    ui.add_space(20.0);
-                    ui.label(
-                        RichText::new(lang.tr("PUSTAKA SAYA", "MY LIBRARY"))
-                            .size(10.5)
-                            .strong()
+                        ui_medium(ctx, lang.tr("Pustaka saya", "My library"), TYPE_META)
                             .color(palette.text_muted),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(SPACE_SM);
                 } else {
-                    ui.add_space(16.0);
+                    ui.add_space(SPACE_LG);
                 }
 
                 let btn_w = ui.available_width();
@@ -212,16 +224,22 @@ impl RustNotesApp {
                 let dragging_any = self.library_drag_payload.is_some();
 
                 let nav_btn = |ui: &mut egui::Ui,
+                               id_salt: &str,
                                selected: bool,
-                               icon: &str,
+                               icon: Icon,
                                label: &str,
                                count: Option<usize>,
                                accept_drop: bool,
                                drop_hint: Option<&str>|
                  -> (bool, bool) {
                     let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(btn_w, 38.0), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(btn_w, ROW_DEFAULT), Sense::click());
                     let is_drop_hover = accept_drop && resp.hovered();
+                    let anim_active = ui.ctx().animate_bool_with_time(
+                        ui.make_persistent_id(id_salt),
+                        selected || is_drop_hover,
+                        0.15,
+                    );
                     let bg = if is_drop_hover || selected {
                         palette.accent_soft_bg
                     } else if resp.hovered() {
@@ -234,51 +252,63 @@ impl RustNotesApp {
                     } else {
                         palette.text_primary
                     };
-                    ui.painter().rect_filled(rect, 8.0, bg);
-                    if is_drop_hover {
+                    let icon_color = if selected || is_drop_hover {
+                        palette.accent_text
+                    } else if icon == Icon::BookmarkRibbon && anim_active > 0.0 {
+                        palette.ribbon
+                    } else {
+                        palette.text_secondary
+                    };
+                    ui.painter().rect_filled(rect, RADIUS_MD, bg);
+                    if selected || is_drop_hover {
                         ui.painter().rect_stroke(
                             rect,
-                            8.0,
-                            Stroke::new(1.5_f32, palette.accent),
+                            RADIUS_MD,
+                            Stroke::new(
+                                1.0_f32,
+                                if is_drop_hover {
+                                    palette.accent
+                                } else {
+                                    palette.border_subtle
+                                },
+                            ),
                             StrokeKind::Inside,
                         );
                     }
                     if compact_sidebar {
-                        ui.painter().text(
-                            rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            icon,
-                            FontId::proportional(16.0),
-                            text_color,
-                        );
+                        paint_icon(ui.painter(), rect.center(), 16.0, icon_color, icon);
                     } else {
+                        // Kolom ikon tetap 20px + gap 8px agar semua label sejajar satu kolom
+                        let icon_center = Pos2::new(rect.left() + SPACE_MD + 8.0, rect.center().y);
+                        paint_icon(ui.painter(), icon_center, 16.0, icon_color, icon);
                         ui.painter().text(
-                            rect.left_center() + Vec2::new(12.0, 0.0),
+                            Pos2::new(rect.left() + SPACE_MD + 26.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
-                            format!("{icon}  {label}"),
-                            FontId::proportional(13.5),
+                            label,
+                            FontId::proportional(TYPE_BODY),
                             text_color,
                         );
                         if is_drop_hover && let Some(hint) = drop_hint {
                             ui.painter().text(
-                                rect.right_center() - Vec2::new(10.0, 0.0),
+                                rect.right_center() - Vec2::new(SPACE_MD, 0.0),
                                 egui::Align2::RIGHT_CENTER,
                                 hint,
-                                FontId::proportional(10.5),
+                                FontId::proportional(TYPE_META),
                                 palette.accent_text,
                             );
                         } else if let Some(c) = count
                             && c > 0
                         {
                             ui.painter().text(
-                                rect.right_center() - Vec2::new(12.0, 0.0),
+                                rect.right_center() - Vec2::new(SPACE_MD, 0.0),
                                 egui::Align2::RIGHT_CENTER,
                                 format!("{c}"),
-                                FontId::proportional(11.5),
+                                FontId::monospace(TYPE_META),
                                 palette.text_muted,
                             );
                         }
                     }
+                    ui.add_space(SPACE_XS);
                     (resp.clicked(), is_drop_hover && pointer_released)
                 };
 
@@ -291,11 +321,11 @@ impl RustNotesApp {
                     .count();
                 let trash_count = self.library.notebooks.iter().filter(|n| n.trashed).count();
 
-                // 🕒 Recent (Persisten antar-sesi berdasarkan updated_at)
                 let (recent_click, _) = nav_btn(
                     ui,
+                    "lib_nav_recent",
                     self.current_nav_view == NavView::Recent,
-                    "🕒",
+                    Icon::Clock,
                     lang.tr("Terbaru", "Recent"),
                     Some(docs_count),
                     false,
@@ -307,15 +337,15 @@ impl RustNotesApp {
                     self.library_select_mode = false;
                 }
 
-                // 📁 Documents (Drop target -> move to Root folder)
                 let (docs_click, docs_drop) = nav_btn(
                     ui,
+                    "lib_nav_docs",
                     self.current_nav_view == NavView::Documents,
-                    "📁",
+                    Icon::Folder,
                     lang.tr("Dokumen", "Documents"),
                     Some(docs_count),
                     dragging_any,
-                    Some(lang.tr("→ Root", "→ Root")),
+                    Some(lang.tr("Ke Root", "To Root")),
                 );
                 if docs_click {
                     self.current_nav_view = NavView::Documents;
@@ -326,15 +356,15 @@ impl RustNotesApp {
                     drop_to_root = true;
                 }
 
-                // ⭐ Favorites (Drop target -> mark favorite)
                 let (fav_click, fav_drop) = nav_btn(
                     ui,
+                    "lib_nav_fav",
                     self.current_nav_view == NavView::Favorites,
-                    "⭐",
+                    Icon::BookmarkRibbon,
                     lang.tr("Favorit", "Favorites"),
                     Some(fav_count),
                     dragging_nb,
-                    Some(lang.tr("+ Favorit", "+ Fav")),
+                    Some(lang.tr("Favorit", "Favorite")),
                 );
                 if fav_click {
                     self.current_nav_view = NavView::Favorites;
@@ -345,15 +375,15 @@ impl RustNotesApp {
                     drop_to_favorites = true;
                 }
 
-                // 🗑 Trash (Drop target -> move to Trash)
                 let (trash_click, trash_drop) = nav_btn(
                     ui,
+                    "lib_nav_trash",
                     self.current_nav_view == NavView::Trash,
-                    "🗑",
+                    Icon::Trash,
                     lang.tr("Sampah", "Trash"),
                     Some(trash_count),
                     dragging_nb,
-                    Some(lang.tr("→ Sampah", "→ Trash")),
+                    Some(lang.tr("Ke Sampah", "To Trash")),
                 );
                 if trash_click {
                     self.current_nav_view = NavView::Trash;
@@ -364,16 +394,14 @@ impl RustNotesApp {
                     drop_to_trash = true;
                 }
 
-                // Pengganti top tab bar: daftar dokumen yang sedang terbuka pada Sidebar (`OPEN NOW`)
+                // Daftar dokumen yang sedang terbuka pada Sidebar (`Open now`)
                 if !compact_sidebar && !self.open_notebook_ids.is_empty() {
-                    ui.add_space(16.0);
+                    ui.add_space(SPACE_XL);
                     ui.label(
-                        RichText::new(lang.tr("SEDANG DIBUKA", "OPEN NOW"))
-                            .size(10.5)
-                            .strong()
+                        ui_medium(ctx, lang.tr("Sedang dibuka", "Open now"), TYPE_META)
                             .color(palette.text_muted),
                     );
-                    ui.add_space(4.0);
+                    ui.add_space(SPACE_SM);
                     let mut reopen_id = None;
                     let mut close_tab_id = None;
                     let open_ids = self.open_notebook_ids.clone();
@@ -385,28 +413,40 @@ impl RustNotesApp {
                             .find(|n| n.id == id && !n.trashed)
                         {
                             let row_w = ui.available_width();
-                            let (row_rect, row_resp) =
-                                ui.allocate_exact_size(Vec2::new(row_w, 28.0), Sense::click());
+                            let (row_rect, row_resp) = ui
+                                .allocate_exact_size(Vec2::new(row_w, ROW_COMPACT), Sense::click());
                             let close_rect = Rect::from_center_size(
                                 row_rect.right_center() - Vec2::new(14.0, 0.0),
-                                Vec2::new(18.0, 18.0),
+                                Vec2::splat(20.0),
                             );
                             if row_resp.hovered() {
-                                ui.painter()
-                                    .rect_filled(row_rect, 6.0, palette.bg_card_hover);
+                                ui.painter().rect_filled(
+                                    row_rect,
+                                    RADIUS_MD,
+                                    palette.bg_card_hover,
+                                );
                             }
-                            let font = FontId::proportional(12.5);
+                            let icon_c =
+                                Pos2::new(row_rect.left() + SPACE_MD + 4.0, row_rect.center().y);
+                            paint_icon(
+                                ui.painter(),
+                                icon_c,
+                                14.0,
+                                palette.text_secondary,
+                                Icon::FileText,
+                            );
+                            let font = FontId::proportional(TYPE_SECONDARY);
                             let fitted = fit_title_to_width(
                                 ui.painter(),
                                 &nb.title,
                                 &font,
                                 palette.text_primary,
-                                (row_w - 48.0).max(40.0),
+                                (row_w - 60.0).max(40.0),
                             );
                             ui.painter().text(
-                                row_rect.left_center() + Vec2::new(8.0, 0.0),
+                                Pos2::new(row_rect.left() + SPACE_MD + 20.0, row_rect.center().y),
                                 egui::Align2::LEFT_CENTER,
-                                format!("📖 {fitted}"),
+                                fitted,
                                 font,
                                 palette.text_primary,
                             );
@@ -416,20 +456,20 @@ impl RustNotesApp {
                             if close_hovered {
                                 ui.painter().rect_filled(
                                     close_rect,
-                                    4.0,
+                                    RADIUS_SM,
                                     palette.btn_neutral_hover,
                                 );
                             }
-                            ui.painter().text(
+                            paint_icon(
+                                ui.painter(),
                                 close_rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "✕",
-                                FontId::proportional(10.5),
+                                11.0,
                                 if close_hovered {
                                     palette.danger
                                 } else {
                                     palette.text_muted
                                 },
+                                Icon::Close,
                             );
                             if row_resp.clicked() {
                                 if close_hovered {
@@ -438,6 +478,7 @@ impl RustNotesApp {
                                     reopen_id = Some(id.clone());
                                 }
                             }
+                            ui.add_space(2.0);
                         }
                     }
                     if let Some(id) = close_tab_id {
@@ -448,48 +489,76 @@ impl RustNotesApp {
                     }
                 }
 
-                // Bottom Sidebar: Keyboard Shortcuts + Backup Import/Export + Storage Info
+                // Bottom Sidebar: Keyboard Shortcuts + Backup Import/Export + Local storage info
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     if !compact_sidebar {
                         ui.label(
-                            RichText::new("⚡ 100% Rust & GPU Accelerated")
-                                .size(10.5)
+                            ui_mono("%LOCALAPPDATA%\\RustNotes", TYPE_META)
                                 .color(palette.text_muted),
                         );
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(lang.tr(
-                                "💾 Tersimpan lokal (%LOCALAPPDATA%)",
-                                "💾 Saved locally (%LOCALAPPDATA%)",
-                            ))
-                            .size(10.5)
-                            .color(palette.text_muted),
-                        );
-                        ui.add_space(10.0);
+                        ui.add_space(SPACE_SM);
                     }
 
-                    let sidebar_util_btn = |ui: &mut egui::Ui, label: &str, hover: &str| -> bool {
-                        ui.add(
-                            Button::new(
-                                RichText::new(label)
-                                    .size(12.0)
-                                    .color(palette.btn_neutral_text),
-                            )
-                            .fill(palette.btn_neutral_bg)
-                            .corner_radius(7.0)
-                            .min_size(Vec2::new(btn_w, 30.0)),
-                        )
-                        .on_hover_text(hover)
-                        .clicked()
-                    };
+                    let sidebar_util_btn =
+                        |ui: &mut egui::Ui, icon: Icon, label: &str, hover: &str| -> bool {
+                            let resp = if compact_sidebar {
+                                icon_button(
+                                    ui,
+                                    &palette,
+                                    icon,
+                                    false,
+                                    Vec2::new(btn_w, ROW_COMPACT),
+                                    15.0,
+                                )
+                            } else {
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(btn_w, ROW_COMPACT),
+                                    Sense::click(),
+                                );
+                                if ui.is_rect_visible(rect) {
+                                    let hovered = resp.hovered();
+                                    ui.painter().rect(
+                                        rect,
+                                        RADIUS_MD,
+                                        if hovered {
+                                            palette.btn_neutral_hover
+                                        } else {
+                                            palette.btn_neutral_bg
+                                        },
+                                        Stroke::new(
+                                            1.0_f32,
+                                            if hovered {
+                                                palette.border_strong
+                                            } else {
+                                                palette.border_subtle
+                                            },
+                                        ),
+                                        StrokeKind::Inside,
+                                    );
+                                    paint_icon(
+                                        ui.painter(),
+                                        Pos2::new(rect.left() + SPACE_MD + 6.0, rect.center().y),
+                                        15.0,
+                                        palette.text_secondary,
+                                        icon,
+                                    );
+                                    ui.painter().text(
+                                        Pos2::new(rect.left() + SPACE_MD + 22.0, rect.center().y),
+                                        egui::Align2::LEFT_CENTER,
+                                        label,
+                                        FontId::proportional(TYPE_META),
+                                        palette.btn_neutral_text,
+                                    );
+                                }
+                                resp
+                            };
+                            resp.on_hover_text(hover).clicked()
+                        };
 
                     if sidebar_util_btn(
                         ui,
-                        if compact_sidebar {
-                            "⌨"
-                        } else {
-                            lang.tr("⌨ Pintasan Keyboard", "⌨ Keyboard Shortcuts")
-                        },
+                        Icon::Keyboard,
+                        lang.tr("Pintasan Keyboard", "Keyboard Shortcuts"),
                         lang.tr(
                             "Buka pengaturan pintasan keyboard & stylus (F1)",
                             "Open keyboard shortcut & stylus settings (F1)",
@@ -497,17 +566,14 @@ impl RustNotesApp {
                     ) {
                         self.show_shortcut_modal = true;
                     }
-                    ui.add_space(4.0);
+                    ui.add_space(SPACE_XS);
 
                     if sidebar_util_btn(
                         ui,
-                        if compact_sidebar {
-                            "📥"
-                        } else {
-                            lang.tr("📥 Ekspor Backup (.json)", "📥 Export Backup (.json)")
-                        },
+                        Icon::Upload,
+                        lang.tr("Ekspor Cadangan (.json)", "Export Backup (.json)"),
                         lang.tr(
-                            "Ekspor seluruh library ke berkas cadangan JSON",
+                            "Ekspor seluruh pustaka ke berkas cadangan JSON",
                             "Export entire library to a JSON backup file",
                         ),
                     ) && let Some(path) = rfd::FileDialog::new()
@@ -519,45 +585,39 @@ impl RustNotesApp {
                                 if let Err(e) =
                                     crate::storage::atomic_write_file(&path, &data, None)
                                 {
-                                    self.toast_message = Some(format!(
+                                    self.set_toast_error(format!(
                                         "{}: {e}",
                                         lang.tr(
-                                            "⚠ Gagal mengekspor cadangan",
-                                            "⚠ Failed to export backup"
+                                            "Gagal mengekspor cadangan",
+                                            "Failed to export backup"
                                         )
                                     ));
                                 } else {
-                                    self.toast_message = Some(
-                                        lang.tr(
-                                            "✅ Cadangan library berhasil diekspor.",
-                                            "✅ Library backup exported successfully.",
-                                        )
-                                        .to_string(),
-                                    );
+                                    self.set_toast_success(lang.tr(
+                                        "Cadangan pustaka berhasil diekspor",
+                                        "Library backup exported",
+                                    ));
                                 }
                             }
                             Err(e) => {
-                                self.toast_message = Some(format!(
+                                self.set_toast_error(format!(
                                     "{}: {e}",
                                     lang.tr(
-                                        "⚠ Gagal memproses data cadangan",
-                                        "⚠ Failed to serialize backup data"
+                                        "Gagal memproses data cadangan",
+                                        "Failed to serialize backup data"
                                     )
                                 ));
                             }
                         }
                     }
-                    ui.add_space(4.0);
+                    ui.add_space(SPACE_XS);
 
                     if sidebar_util_btn(
                         ui,
-                        if compact_sidebar {
-                            "📤"
-                        } else {
-                            lang.tr("📤 Impor Backup (.json)", "📤 Import Backup (.json)")
-                        },
+                        Icon::Download,
+                        lang.tr("Impor Cadangan (.json)", "Import Backup (.json)"),
                         lang.tr(
-                            "Impor cadangan library dari berkas JSON",
+                            "Impor cadangan pustaka dari berkas JSON",
                             "Import library backup from a JSON file",
                         ),
                     ) && let Some(path) = rfd::FileDialog::new()
@@ -565,9 +625,9 @@ impl RustNotesApp {
                         .pick_file()
                         && let Err(e) = self.import_library_backup_from_path(&path)
                     {
-                        self.toast_message = Some(format!(
+                        self.set_toast_error(format!(
                             "{}: {e}",
-                            lang.tr("⚠ Gagal mengimpor cadangan", "⚠ Failed to import backup")
+                            lang.tr("Gagal mengimpor cadangan", "Failed to import backup")
                         ));
                     }
                 });
@@ -583,12 +643,12 @@ impl RustNotesApp {
                     if drop_to_root {
                         let moved = self.move_notebooks_to_folder(&ids, None);
                         if moved > 0 {
-                            self.toast_message = Some(match lang {
-                                crate::model::AppLanguage::Indonesian => {
-                                    format!("📁 {moved} buku dipindahkan ke Semua Dokumen.")
+                            self.set_toast_success(match lang {
+                                AppLanguage::Indonesian => {
+                                    format!("{moved} buku dipindahkan ke Semua Dokumen")
                                 }
-                                crate::model::AppLanguage::English => {
-                                    format!("📁 Moved {moved} notebook(s) to All Documents.")
+                                AppLanguage::English => {
+                                    format!("Moved {moved} notebook(s) to All Documents")
                                 }
                             });
                         }
@@ -602,12 +662,12 @@ impl RustNotesApp {
                         }
                         if changed > 0 {
                             self.persist_library();
-                            self.toast_message = Some(match lang {
-                                crate::model::AppLanguage::Indonesian => {
-                                    format!("⭐ {changed} buku ditambahkan ke Favorit.")
+                            self.set_toast_success(match lang {
+                                AppLanguage::Indonesian => {
+                                    format!("{changed} buku ditambahkan ke Favorit")
                                 }
-                                crate::model::AppLanguage::English => {
-                                    format!("⭐ Added {changed} notebook(s) to Favorites.")
+                                AppLanguage::English => {
+                                    format!("Added {changed} notebook(s) to Favorites")
                                 }
                             });
                         }
@@ -623,12 +683,12 @@ impl RustNotesApp {
                             self.library_selected_ids.clear();
                             self.library_select_mode = false;
                             self.persist_library();
-                            self.toast_message = Some(match lang {
-                                crate::model::AppLanguage::Indonesian => {
-                                    format!("🗑 {changed} buku dipindahkan ke Sampah.")
+                            self.set_toast_info(match lang {
+                                AppLanguage::Indonesian => {
+                                    format!("{changed} buku dipindahkan ke Sampah")
                                 }
-                                crate::model::AppLanguage::English => {
-                                    format!("🗑 Moved {changed} notebook(s) to Trash.")
+                                AppLanguage::English => {
+                                    format!("Moved {changed} notebook(s) to Trash")
                                 }
                             });
                         }
@@ -636,13 +696,10 @@ impl RustNotesApp {
                 }
                 LibraryDragPayload::Folder(fid) => {
                     if drop_to_root && self.move_folder_to_parent(&fid, None) {
-                        self.toast_message = Some(
-                            lang.tr(
-                                "📁 Folder dipindahkan ke Semua Dokumen.",
-                                "📁 Folder moved to All Documents.",
-                            )
-                            .to_string(),
-                        );
+                        self.set_toast_success(lang.tr(
+                            "Folder dipindahkan ke Semua Dokumen",
+                            "Folder moved to All Documents",
+                        ));
                     }
                 }
             }
@@ -654,192 +711,210 @@ impl RustNotesApp {
             .frame(
                 egui::Frame::NONE
                     .fill(palette.bg_panel)
-                    .inner_margin(egui::Margin::symmetric(20, 16)),
+                    .inner_margin(egui::Margin::symmetric(SPACE_2XL as i8, SPACE_XL as i8)),
             )
             .show(ctx, |ui| {
                 // --- HEADER BARIS 1: Judul Halaman & Kontrol Global (Search, Theme, Lang, About) ---
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_SM, SPACE_SM);
                     let title = match self.current_nav_view {
                         NavView::Recent => lang.tr("Terbaru", "Recent"),
                         NavView::Documents => lang.tr("Dokumen", "Documents"),
                         NavView::Favorites => lang.tr("Favorit", "Favorites"),
                         NavView::Trash => lang.tr("Sampah", "Trash"),
                     };
-                    ui.heading(
-                        RichText::new(title)
-                            .size(28.0)
-                            .strong()
-                            .color(palette.text_primary),
-                    );
+                    ui.label(ui_medium(ctx, title, TYPE_TITLE).color(palette.text_primary));
 
-                    ui.add_space(6.0);
-                    let search_w = if ui.available_width() > 640.0 {
-                        230.0
-                    } else {
-                        160.0
-                    };
-                    egui::Frame::NONE
-                        .fill(palette.bg_input)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                        .corner_radius(16.0)
-                        .inner_margin(egui::Margin::symmetric(10, 4))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.search_query)
-                                        .hint_text(lang.tr(
-                                            "🔍 Cari catatan / OCR...",
-                                            "🔍 Search notes / OCR...",
-                                        ))
-                                        .frame(false)
-                                        .desired_width(search_w),
-                                );
-                                if !self.search_query.is_empty()
-                                    && ui
-                                        .small_button("✕")
-                                        .on_hover_text(lang.tr("Hapus pencarian", "Clear search"))
+                    let draw_global_controls = |ui: &mut egui::Ui, this: &mut Self| {
+                        let search_w = if ui.available_width() > 600.0 {
+                            220.0
+                        } else {
+                            152.0
+                        };
+                        egui::Frame::NONE
+                            .fill(palette.bg_input)
+                            .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                            .corner_radius(RADIUS_MD)
+                            .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, 6))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                    let (s_rect, _) = ui
+                                        .allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                                    paint_icon(
+                                        ui.painter(),
+                                        s_rect.center(),
+                                        14.0,
+                                        palette.text_muted,
+                                        Icon::Search,
+                                    );
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut this.search_query)
+                                            .hint_text(lang.tr("Cari catatan", "Search notes"))
+                                            .frame(false)
+                                            .desired_width(search_w),
+                                    );
+                                    if !this.search_query.is_empty()
+                                        && icon_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Close,
+                                            false,
+                                            Vec2::splat(20.0),
+                                            11.0,
+                                        )
+                                        .on_hover_text(
+                                            lang.tr("Hapus pencarian", "Clear search"),
+                                        )
                                         .clicked()
-                                {
-                                    self.search_query.clear();
-                                }
+                                    {
+                                        this.search_query.clear();
+                                    }
+                                });
+                            });
+
+                        let theme_icon = match this.settings.theme_mode {
+                            ThemeMode::Dark => Icon::Moon,
+                            ThemeMode::Light => Icon::Sun,
+                            ThemeMode::System => Icon::Monitor,
+                        };
+                        if icon_text_button(
+                            ui,
+                            &palette,
+                            theme_icon,
+                            this.settings.theme_mode.label_tr(lang),
+                            false,
+                            84.0,
+                        )
+                        .on_hover_text(lang.tr(
+                            "Siklus tema: Gelap, Terang, atau Ikuti Sistem",
+                            "Cycle theme: Dark, Light, or System",
+                        ))
+                        .clicked()
+                        {
+                            this.settings.theme_mode = this.settings.theme_mode.next();
+                            this.persist_settings();
+                        }
+
+                        if icon_text_button(
+                            ui,
+                            &palette,
+                            Icon::Globe,
+                            lang.badge(),
+                            false,
+                            64.0,
+                        )
+                        .on_hover_text(lang.tr(
+                            "Ganti bahasa antarmuka (ID / EN)",
+                            "Switch interface language (ID / EN)",
+                        ))
+                        .clicked()
+                        {
+                            this.settings.language = this.settings.language.toggle();
+                            this.persist_settings();
+                        }
+
+                        if icon_text_button(
+                            ui,
+                            &palette,
+                            Icon::Info,
+                            lang.tr("Tentang", "About"),
+                            this.show_about_modal,
+                            84.0,
+                        )
+                        .clicked()
+                        {
+                            this.show_about_modal = true;
+                        }
+                    };
+
+                    if ui.available_width() >= 540.0 {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_SM;
+                            // right_to_left renders items from right edge inward, so reverse order inside a left_to_right group
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_SM;
+                                draw_global_controls(ui, self);
                             });
                         });
-
-                    let theme_btn = Button::new(
-                        RichText::new(self.settings.theme_mode.label_tr(lang))
-                            .size(12.0)
-                            .color(palette.btn_neutral_text),
-                    )
-                    .fill(palette.btn_neutral_bg)
-                    .corner_radius(16.0)
-                    .min_size(Vec2::new(82.0, 30.0));
-                    if ui
-                        .add(theme_btn)
-                        .on_hover_text(lang.tr(
-                            "Siklus Tema: Gelap -> Terang -> Ikuti Sistem Windows",
-                            "Cycle Theme: Dark -> Light -> Follow Windows System",
-                        ))
-                        .clicked()
-                    {
-                        self.settings.theme_mode = self.settings.theme_mode.next();
-                        self.persist_settings();
-                    }
-
-                    let lang_btn = Button::new(
-                        RichText::new(lang.badge())
-                            .size(12.0)
-                            .color(palette.btn_neutral_text),
-                    )
-                    .fill(palette.btn_neutral_bg)
-                    .corner_radius(16.0)
-                    .min_size(Vec2::new(60.0, 30.0));
-                    if ui
-                        .add(lang_btn)
-                        .on_hover_text(lang.tr(
-                            "Ganti Bahasa (Indonesia / Inggris)",
-                            "Switch Language (Indonesian / English)",
-                        ))
-                        .clicked()
-                    {
-                        self.settings.language = self.settings.language.toggle();
-                        self.persist_settings();
-                    }
-
-                    let about_btn = Button::new(
-                        RichText::new(lang.tr("ℹ Tentang", "ℹ About"))
-                            .size(12.0)
-                            .color(palette.btn_neutral_text),
-                    )
-                    .fill(palette.btn_neutral_bg)
-                    .corner_radius(16.0)
-                    .min_size(Vec2::new(76.0, 30.0));
-                    if ui.add(about_btn).clicked() {
-                        self.show_about_modal = true;
+                    } else {
+                        draw_global_controls(ui, self);
                     }
                 });
 
-                ui.add_space(10.0);
+                ui.add_space(SPACE_MD);
 
-                // --- HEADER BARIS 2: Tombol Aksi + Filter, Sort, Grid/List, Bulk Select ---
+                // --- HEADER BARIS 2: Tombol Aksi + Filter, Sort, Grid/List, Bulk Select (tinggi seragam 32px) ---
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_SM, SPACE_SM);
 
                     if self.current_nav_view == NavView::Trash {
                         let has_trash = self.library.notebooks.iter().any(|n| n.trashed);
-                        if has_trash {
-                            let empty_btn = Button::new(
-                                RichText::new(lang.tr("🗑 Kosongkan Sampah", "🗑 Empty Trash"))
-                                    .size(12.5)
-                                    .strong()
-                                    .color(Color32::WHITE),
+                        if has_trash
+                            && danger_action_button(
+                                ui,
+                                &palette,
+                                lang.tr("Kosongkan Sampah", "Empty Trash"),
+                                136.0,
                             )
-                            .fill(palette.danger_soft_bg)
-                            .corner_radius(16.0)
-                            .min_size(Vec2::new(138.0, 32.0));
-                            if ui.add(empty_btn).clicked() {
-                                self.confirm_empty_trash = true;
-                            }
+                            .clicked()
+                        {
+                            self.confirm_empty_trash = true;
                         }
                     } else {
-                        let new_btn = Button::new(
-                            RichText::new(lang.tr("+  Buku Baru", "+  New Notebook"))
-                                .size(13.0)
-                                .strong()
-                                .color(Color32::WHITE),
+                        if primary_action_button(
+                            ui,
+                            &palette,
+                            lang.tr("Buku Baru", "New Notebook"),
+                            116.0,
                         )
-                        .fill(palette.accent)
-                        .corner_radius(16.0)
-                        .min_size(Vec2::new(124.0, 32.0));
-                        if ui.add(new_btn).clicked() {
+                        .clicked()
+                        {
                             self.show_new_notebook_modal = true;
                             self.new_notebook_title.clear();
                         }
 
-                        let quick_btn = Button::new(
-                            RichText::new(lang.tr("⚡ Catatan Cepat", "⚡ Quick Note"))
-                                .size(12.5)
-                                .color(palette.accent_text),
+                        if icon_text_button(
+                            ui,
+                            &palette,
+                            Icon::Zap,
+                            lang.tr("Catatan Cepat", "Quick Note"),
+                            false,
+                            116.0,
                         )
-                        .fill(palette.accent_soft_bg)
-                        .stroke(Stroke::new(1.0_f32, palette.border_accent))
-                        .corner_radius(16.0)
-                        .min_size(Vec2::new(112.0, 32.0));
-                        if ui
-                            .add(quick_btn)
-                            .on_hover_text(lang.tr(
-                                "Buat buku catatan baru seketika memakai template & ukuran terakhir",
-                                "Instantly create a new notebook using your last template & size",
-                            ))
-                            .clicked()
+                        .on_hover_text(lang.tr(
+                            "Buat buku catatan seketika dengan template & ukuran terakhir",
+                            "Instantly create a notebook with your last template & size",
+                        ))
+                        .clicked()
                         {
                             self.create_quick_notebook();
                         }
 
-                        if self.current_nav_view == NavView::Documents {
-                            let folder_btn = Button::new(
-                                RichText::new(lang.tr("📁+ Folder Baru", "📁+ New Folder"))
-                                    .size(12.5)
-                                    .color(palette.btn_neutral_text),
+                        if self.current_nav_view == NavView::Documents
+                            && icon_text_button(
+                                ui,
+                                &palette,
+                                Icon::FolderPlus,
+                                lang.tr("Folder Baru", "New Folder"),
+                                false,
+                                108.0,
                             )
-                            .fill(palette.btn_neutral_bg)
-                            .corner_radius(16.0)
-                            .min_size(Vec2::new(110.0, 32.0));
-                            if ui.add(folder_btn).clicked() {
-                                self.show_new_folder_modal = true;
-                                self.new_folder_name.clear();
-                            }
+                            .clicked()
+                        {
+                            self.show_new_folder_modal = true;
+                            self.new_folder_name.clear();
                         }
 
-                        let import_pdf_btn = Button::new(
-                            RichText::new(lang.tr("📥 Impor PDF", "📥 Import PDF"))
-                                .size(12.5)
-                                .color(palette.btn_neutral_text),
+                        if icon_text_button(
+                            ui,
+                            &palette,
+                            Icon::Download,
+                            lang.tr("Impor PDF", "Import PDF"),
+                            false,
+                            104.0,
                         )
-                        .fill(palette.btn_neutral_bg)
-                        .corner_radius(16.0)
-                        .min_size(Vec2::new(102.0, 32.0));
-                        if ui.add(import_pdf_btn).clicked()
+                        .clicked()
                             && let Some(path) = rfd::FileDialog::new()
                                 .add_filter("PDF Document", &["pdf"])
                                 .pick_file()
@@ -847,15 +922,15 @@ impl RustNotesApp {
                             self.import_pdf_as_notebook(&path);
                         }
 
-                        let rnote_btn = Button::new(
-                            RichText::new(lang.tr("📦 Impor .rnote", "📦 Import .rnote"))
-                                .size(12.5)
-                                .color(palette.btn_neutral_text),
+                        if icon_text_button(
+                            ui,
+                            &palette,
+                            Icon::Package,
+                            lang.tr("Impor .rnote", "Import .rnote"),
+                            false,
+                            112.0,
                         )
-                        .fill(palette.btn_neutral_bg)
-                        .corner_radius(16.0)
-                        .min_size(Vec2::new(106.0, 32.0));
-                        if ui.add(rnote_btn).clicked()
+                        .clicked()
                             && let Some(path) = rfd::FileDialog::new()
                                 .add_filter("RustNotes Document (*.rnote)", &["rnote", "zip"])
                                 .pick_file()
@@ -866,142 +941,120 @@ impl RustNotesApp {
 
                     ui.separator();
 
-                    // Filter Cepat (All / PDF / Favorites)
-                    for f in LibraryFilter::ALL {
-                        if self.current_nav_view == NavView::Favorites && f == LibraryFilter::FavoritesOnly {
-                            continue;
-                        }
-                        let is_sel = self.library_filter == f;
-                        if ui
-                            .add(
-                                Button::new(
-                                    RichText::new(f.label(lang))
-                                        .size(11.5)
-                                        .color(if is_sel {
-                                            palette.accent_text
+                    // Segmented Filter (Semua / PDF / Favorit)
+                    egui::Frame::NONE
+                        .fill(palette.bg_raised)
+                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .corner_radius(RADIUS_MD)
+                        .inner_margin(egui::Margin::same(2))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for f in LibraryFilter::ALL {
+                                    if self.current_nav_view == NavView::Favorites
+                                        && f == LibraryFilter::FavoritesOnly
+                                    {
+                                        continue;
+                                    }
+                                    let is_sel = self.library_filter == f;
+                                    let resp = ui.add(
+                                        egui::Button::new(
+                                            RichText::new(f.label(lang))
+                                                .size(TYPE_META)
+                                                .color(if is_sel {
+                                                    palette.accent_text
+                                                } else {
+                                                    palette.text_secondary
+                                                }),
+                                        )
+                                        .fill(if is_sel {
+                                            palette.bg_card
                                         } else {
-                                            palette.text_secondary
-                                        }),
-                                )
-                                .fill(if is_sel {
-                                    palette.accent_soft_bg
-                                } else {
-                                    palette.bg_card
-                                })
-                                .stroke(Stroke::new(
-                                    1.0_f32,
-                                    if is_sel {
-                                        palette.border_accent
-                                    } else {
-                                        palette.border_subtle
-                                    },
-                                ))
-                                .corner_radius(14.0)
-                                .min_size(Vec2::new(48.0, 28.0)),
-                            )
-                            .clicked()
-                        {
-                            self.library_filter = f;
-                        }
-                    }
-
-                    // Sort Menu
-                    ui.menu_button(
-                        RichText::new(format!("↕ {}", self.library_sort_by.label(lang)))
-                            .size(11.5)
-                            .color(palette.btn_neutral_text),
-                        |ui| {
-                            for s in LibrarySortBy::ALL {
-                                if ui
-                                    .selectable_label(self.library_sort_by == s, s.label(lang))
-                                    .clicked()
-                                {
-                                    self.library_sort_by = s;
-                                    ui.close_menu();
+                                            Color32::TRANSPARENT
+                                        })
+                                        .stroke(if is_sel {
+                                            Stroke::new(1.0_f32, palette.border_subtle)
+                                        } else {
+                                            Stroke::NONE
+                                        })
+                                        .corner_radius(6.0)
+                                        .min_size(Vec2::new(52.0, 28.0)),
+                                    );
+                                    if resp.clicked() {
+                                        self.library_filter = f;
+                                    }
                                 }
-                            }
-                        },
-                    );
+                            });
+                        });
+
+                    // Sort Menu (32px tall matching siblings)
+                    ui.scope(|ui| {
+                        ui.spacing_mut().button_padding = Vec2::new(SPACE_MD, 7.0);
+                        ui.menu_button(
+                            RichText::new(self.library_sort_by.label(lang))
+                                .size(TYPE_SECONDARY)
+                                .color(palette.btn_neutral_text),
+                            |ui| {
+                                for s in LibrarySortBy::ALL {
+                                    if ui
+                                        .selectable_label(self.library_sort_by == s, s.label(lang))
+                                        .clicked()
+                                    {
+                                        self.library_sort_by = s;
+                                        ui.close_menu();
+                                    }
+                                }
+                            },
+                        );
+                    });
 
                     // Grid / List View Switcher
                     let grid_active = self.library_view_style == LibraryViewStyle::Grid;
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new("▦")
-                                    .size(13.0)
-                                    .color(if grid_active {
-                                        palette.accent_text
-                                    } else {
-                                        palette.text_secondary
-                                    }),
-                            )
-                            .fill(if grid_active {
-                                palette.accent_soft_bg
-                            } else {
-                                palette.btn_neutral_bg
-                            })
-                            .corner_radius(6.0)
-                            .min_size(Vec2::new(28.0, 28.0)),
-                        )
-                        .on_hover_text(lang.tr("Tampilan Grid (Sampul)", "Grid Cover View"))
-                        .clicked()
+                    if icon_button(
+                        ui,
+                        &palette,
+                        Icon::Grid,
+                        grid_active,
+                        Vec2::splat(ROW_COMPACT),
+                        15.0,
+                    )
+                    .on_hover_text(lang.tr("Tampilan grid sampul", "Grid cover view"))
+                    .clicked()
                     {
                         self.library_view_style = LibraryViewStyle::Grid;
                     }
-                    if ui
-                        .add(
-                            Button::new(
-                                RichText::new("☰")
-                                    .size(13.0)
-                                    .color(if !grid_active {
-                                        palette.accent_text
-                                    } else {
-                                        palette.text_secondary
-                                    }),
-                            )
-                            .fill(if !grid_active {
-                                palette.accent_soft_bg
-                            } else {
-                                palette.btn_neutral_bg
-                            })
-                            .corner_radius(6.0)
-                            .min_size(Vec2::new(28.0, 28.0)),
-                        )
-                        .on_hover_text(lang.tr("Tampilan Daftar (List)", "List View"))
-                        .clicked()
+                    if icon_button(
+                        ui,
+                        &palette,
+                        Icon::List,
+                        !grid_active,
+                        Vec2::splat(ROW_COMPACT),
+                        15.0,
+                    )
+                    .on_hover_text(lang.tr("Tampilan daftar", "List view"))
+                    .clicked()
                     {
                         self.library_view_style = LibraryViewStyle::List;
                     }
 
                     // Bulk Select Toggle
-                    let sel_btn = Button::new(
-                        RichText::new(if self.library_select_mode {
-                            lang.tr("☑ Selesai Pilih", "☑ Done Selecting")
+                    if icon_text_button(
+                        ui,
+                        &palette,
+                        Icon::CheckSquare,
+                        if self.library_select_mode {
+                            lang.tr("Selesai Pilih", "Done Selecting")
                         } else {
-                            lang.tr("☑ Pilih", "☑ Select")
-                        })
-                        .size(12.0)
-                        .color(if self.library_select_mode {
-                            Color32::WHITE
-                        } else {
-                            palette.btn_neutral_text
-                        }),
+                            lang.tr("Pilih", "Select")
+                        },
+                        self.library_select_mode,
+                        84.0,
                     )
-                    .fill(if self.library_select_mode {
-                        palette.accent
-                    } else {
-                        palette.btn_neutral_bg
-                    })
-                    .corner_radius(14.0)
-                    .min_size(Vec2::new(72.0, 28.0));
-                    if ui
-                        .add(sel_btn)
-                        .on_hover_text(lang.tr(
-                            "Mode seleksi massal (tips: Ctrl+Klik kartu untuk langsung memilih)",
-                            "Bulk selection mode (tip: Ctrl+Click cards to select quickly)",
-                        ))
-                        .clicked()
+                    .on_hover_text(lang.tr(
+                        "Mode seleksi massal (Ctrl+Klik kartu untuk memilih cepat)",
+                        "Bulk selection mode (Ctrl+Click cards to select quickly)",
+                    ))
+                    .clicked()
                     {
                         self.library_select_mode = !self.library_select_mode;
                         if !self.library_select_mode {
@@ -1010,9 +1063,9 @@ impl RustNotesApp {
                     }
                 });
 
-                ui.add_space(10.0);
+                ui.add_space(SPACE_MD);
                 ui.separator();
-                ui.add_space(8.0);
+                ui.add_space(SPACE_SM);
 
                 // --- DIRECTORY PATH & INTERACTIVE DROP-TARGET BREADCRUMB BAR ---
                 let mut nav_target_folder: Option<Option<String>> = None;
@@ -1025,9 +1078,8 @@ impl RustNotesApp {
                         self.current_folder_id.as_deref(),
                     );
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(SPACE_SM, SPACE_XS);
 
-                        // Tombol naik 1 tingkat folder (`⬆`)
                         if self.current_folder_id.is_some() {
                             let parent_of_cur = self
                                 .current_folder_id
@@ -1036,19 +1088,16 @@ impl RustNotesApp {
                                     self.library.folders.iter().find(|f| f.id == cid)
                                 })
                                 .and_then(|f| f.parent_id.clone());
-                            if ui
-                                .add(
-                                    Button::new(
-                                        RichText::new("⬆")
-                                            .size(12.0)
-                                            .color(palette.btn_neutral_text),
-                                    )
-                                    .fill(palette.btn_neutral_bg)
-                                    .corner_radius(6.0)
-                                    .min_size(Vec2::new(26.0, 24.0)),
-                                )
-                                .on_hover_text(lang.tr("Naik ke folder induk", "Up to parent folder"))
-                                .clicked()
+                            if icon_button(
+                                ui,
+                                &palette,
+                                Icon::ArrowUp,
+                                false,
+                                Vec2::splat(28.0),
+                                14.0,
+                            )
+                            .on_hover_text(lang.tr("Naik ke folder induk", "Up to parent folder"))
+                            .clicked()
                             {
                                 nav_target_folder = Some(parent_of_cur);
                             }
@@ -1058,8 +1107,8 @@ impl RustNotesApp {
                         let is_root = self.current_folder_id.is_none();
                         let root_resp = ui.selectable_label(
                             is_root,
-                            RichText::new(lang.tr("📁 Semua Dokumen", "📁 All Documents"))
-                                .size(12.5)
+                            RichText::new(lang.tr("Semua Dokumen", "All Documents"))
+                                .size(TYPE_SECONDARY)
                                 .color(if is_root {
                                     palette.accent_text
                                 } else {
@@ -1069,7 +1118,7 @@ impl RustNotesApp {
                         if dragging_any && root_resp.hovered() {
                             ui.painter().rect_stroke(
                                 root_resp.rect.expand(2.0),
-                                4.0,
+                                RADIUS_SM,
                                 Stroke::new(1.5_f32, palette.accent),
                                 StrokeKind::Outside,
                             );
@@ -1086,8 +1135,8 @@ impl RustNotesApp {
                             let is_active = self.current_folder_id.as_ref() == Some(fid);
                             let seg_resp = ui.selectable_label(
                                 is_active,
-                                RichText::new(format!("📁 {fname}"))
-                                    .size(12.5)
+                                RichText::new(fname)
+                                    .size(TYPE_SECONDARY)
                                     .color(if is_active {
                                         palette.accent_text
                                     } else {
@@ -1109,7 +1158,7 @@ impl RustNotesApp {
                             if valid_folder_drop && seg_resp.hovered() {
                                 ui.painter().rect_stroke(
                                     seg_resp.rect.expand(2.0),
-                                    4.0,
+                                    RADIUS_SM,
                                     Stroke::new(1.5_f32, palette.accent),
                                     StrokeKind::Outside,
                                 );
@@ -1125,15 +1174,15 @@ impl RustNotesApp {
                         if dragging_any {
                             ui.label(
                                 RichText::new(lang.tr(
-                                    "  (Lepas pada folder atau jalur di atas untuk memindahkan)",
-                                    "  (Drop onto any folder or path segment to move)",
+                                    "Lepas pada folder atau jalur untuk memindahkan",
+                                    "Drop onto a folder or path segment to move",
                                 ))
-                                .size(11.0)
+                                .size(TYPE_META)
                                 .color(palette.accent_text),
                             );
                         }
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(SPACE_SM);
                 }
 
                 if let Some(target) = nav_target_folder {
@@ -1193,8 +1242,8 @@ impl RustNotesApp {
                             {
                                 let snip: String = page.ocr_text.chars().take(28).collect();
                                 found_snippet = Some(format!(
-                                    "✍ OCR {} {}: \"{snip}\"",
-                                    lang.tr("Hal.", "p."),
+                                    "OCR {} {}: \"{snip}\"",
+                                    lang.tr("Hal.", "Page"),
                                     p_idx + 1
                                 ));
                                 break;
@@ -1208,7 +1257,7 @@ impl RustNotesApp {
                                         let snip: String = text.chars().take(28).collect();
                                         found_snippet = Some(format!(
                                             "{} {}: \"{snip}\"",
-                                            lang.tr("Hal.", "p."),
+                                            lang.tr("Hal.", "Page"),
                                             p_idx + 1
                                         ));
                                         break;
@@ -1218,8 +1267,8 @@ impl RustNotesApp {
                                     } if lbl.text.to_lowercase().contains(&query) => {
                                         let snip: String = lbl.text.chars().take(28).collect();
                                         found_snippet = Some(format!(
-                                            "📐 {} {}: \"{snip}\"",
-                                            lang.tr("Hal.", "p."),
+                                            "{} {}: \"{snip}\"",
+                                            lang.tr("Hal.", "Page"),
                                             p_idx + 1
                                         ));
                                         break;
@@ -1255,29 +1304,36 @@ impl RustNotesApp {
                         .collect();
 
                     egui::Frame::NONE
-                        .fill(palette.accent_soft_bg)
-                        .stroke(Stroke::new(1.0_f32, palette.border_accent))
-                        .corner_radius(10.0)
-                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .fill(palette.bg_raised)
+                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .corner_radius(RADIUS_LG)
+                        .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8))
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                ui.spacing_mut().item_spacing = Vec2::new(SPACE_SM, SPACE_XS);
                                 ui.label(
-                                    RichText::new(match lang {
-                                        crate::model::AppLanguage::Indonesian => {
-                                            format!("☑ {sel_count} buku dipilih")
-                                        }
-                                        crate::model::AppLanguage::English => {
-                                            format!("☑ {sel_count} selected")
-                                        }
-                                    })
-                                    .strong()
+                                    ui_medium(
+                                        ctx,
+                                        match lang {
+                                            AppLanguage::Indonesian => {
+                                                format!("{sel_count} buku dipilih")
+                                            }
+                                            AppLanguage::English => {
+                                                format!("{sel_count} selected")
+                                            }
+                                        },
+                                        TYPE_SECONDARY,
+                                    )
                                     .color(palette.accent_text),
                                 );
 
-                                if ui
-                                    .button(lang.tr("Pilih Semua", "Select All"))
-                                    .clicked()
+                                if secondary_action_button(
+                                    ui,
+                                    &palette,
+                                    lang.tr("Pilih Semua", "Select All"),
+                                    88.0,
+                                )
+                                .clicked()
                                 {
                                     for id in &visible_ids {
                                         self.library_selected_ids.insert(id.clone());
@@ -1285,9 +1341,13 @@ impl RustNotesApp {
                                     self.library_select_mode = true;
                                 }
 
-                                if ui
-                                    .button(lang.tr("Bersihkan", "Clear"))
-                                    .clicked()
+                                if secondary_action_button(
+                                    ui,
+                                    &palette,
+                                    lang.tr("Bersihkan", "Clear"),
+                                    80.0,
+                                )
+                                .clicked()
                                 {
                                     self.library_selected_ids.clear();
                                 }
@@ -1296,9 +1356,15 @@ impl RustNotesApp {
                                     let selected_vec: Vec<String> =
                                         self.library_selected_ids.iter().cloned().collect();
                                     if self.current_nav_view == NavView::Trash {
-                                        if ui
-                                            .button(lang.tr("↩ Pulihkan", "↩ Restore"))
-                                            .clicked()
+                                        if icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::RotateCcw,
+                                            lang.tr("Pulihkan", "Restore"),
+                                            false,
+                                            92.0,
+                                        )
+                                        .clicked()
                                         {
                                             let mut restored = 0usize;
                                             for nb in &mut self.library.notebooks {
@@ -1311,41 +1377,48 @@ impl RustNotesApp {
                                                 self.persist_library();
                                                 self.library_selected_ids.clear();
                                                 self.library_select_mode = false;
-                                                self.toast_message = Some(match lang {
-                                                    crate::model::AppLanguage::Indonesian => {
-                                                        format!("↩ {restored} buku dipulihkan.")
+                                                self.set_toast_success(match lang {
+                                                    AppLanguage::Indonesian => {
+                                                        format!("{restored} buku dipulihkan")
                                                     }
-                                                    crate::model::AppLanguage::English => {
-                                                        format!("↩ {restored} notebook(s) restored.")
+                                                    AppLanguage::English => {
+                                                        format!("{restored} notebook(s) restored")
                                                     }
                                                 });
                                             }
                                         }
-                                        if ui
-                                            .add(
-                                                Button::new(
-                                                    RichText::new(lang.tr(
-                                                        "❌ Hapus Permanen",
-                                                        "❌ Delete Forever",
-                                                    ))
-                                                    .color(Color32::WHITE),
-                                                )
-                                                .fill(palette.danger_soft_bg),
-                                            )
-                                            .clicked()
+                                        if danger_action_button(
+                                            ui,
+                                            &palette,
+                                            lang.tr("Hapus Permanen", "Delete Forever"),
+                                            124.0,
+                                        )
+                                        .clicked()
                                         {
                                             self.confirm_bulk_delete_ids = selected_vec;
                                         }
                                     } else {
-                                        if ui
-                                            .button(lang.tr("📁 Pindah...", "📁 Move..."))
-                                            .clicked()
+                                        if icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Folder,
+                                            lang.tr("Pindah", "Move"),
+                                            false,
+                                            80.0,
+                                        )
+                                        .clicked()
                                         {
                                             self.bulk_moving_notebook_ids = selected_vec.clone();
                                         }
-                                        if ui
-                                            .button(lang.tr("★ Favorit", "★ Favorite"))
-                                            .clicked()
+                                        if icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::BookmarkRibbon,
+                                            lang.tr("Favorit", "Favorite"),
+                                            false,
+                                            84.0,
+                                        )
+                                        .clicked()
                                         {
                                             let all_fav = self
                                                 .library
@@ -1360,9 +1433,15 @@ impl RustNotesApp {
                                             }
                                             self.persist_library();
                                         }
-                                        if ui
-                                            .button(lang.tr("📄 Duplikasi", "📄 Duplicate"))
-                                            .clicked()
+                                        if icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Copy,
+                                            lang.tr("Duplikasi", "Duplicate"),
+                                            false,
+                                            92.0,
+                                        )
+                                        .clicked()
                                         {
                                             let storage_dir = app_storage_dir();
                                             let mut clones = Vec::new();
@@ -1398,19 +1477,25 @@ impl RustNotesApp {
                                             self.library.notebooks.extend(clones);
                                             if dup_cnt > 0 {
                                                 self.sync_library_index();
-                                                self.toast_message = Some(match lang {
-                                                    crate::model::AppLanguage::Indonesian => {
-                                                        format!("📄 {dup_cnt} buku diduplikasi.")
+                                                self.set_toast_success(match lang {
+                                                    AppLanguage::Indonesian => {
+                                                        format!("{dup_cnt} buku diduplikasi")
                                                     }
-                                                    crate::model::AppLanguage::English => {
-                                                        format!("📄 {dup_cnt} notebook(s) duplicated.")
+                                                    AppLanguage::English => {
+                                                        format!("{dup_cnt} notebook(s) duplicated")
                                                     }
                                                 });
                                             }
                                         }
-                                        if ui
-                                            .button(lang.tr("🗑 Buang", "🗑 Trash"))
-                                            .clicked()
+                                        if icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Trash,
+                                            lang.tr("Buang", "Trash"),
+                                            false,
+                                            80.0,
+                                        )
+                                        .clicked()
                                         {
                                             let mut moved = 0usize;
                                             for nb in &mut self.library.notebooks {
@@ -1423,12 +1508,12 @@ impl RustNotesApp {
                                                 self.library_selected_ids.clear();
                                                 self.library_select_mode = false;
                                                 self.persist_library();
-                                                self.toast_message = Some(match lang {
-                                                    crate::model::AppLanguage::Indonesian => {
-                                                        format!("🗑 {moved} buku dipindahkan ke Sampah.")
+                                                self.set_toast_info(match lang {
+                                                    AppLanguage::Indonesian => {
+                                                        format!("{moved} buku dipindahkan ke Sampah")
                                                     }
-                                                    crate::model::AppLanguage::English => {
-                                                        format!("🗑 Moved {moved} notebook(s) to Trash.")
+                                                    AppLanguage::English => {
+                                                        format!("Moved {moved} notebook(s) to Trash")
                                                     }
                                                 });
                                             }
@@ -1437,14 +1522,24 @@ impl RustNotesApp {
                                 }
 
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.small_button(lang.tr("✕ Tutup", "✕ Close")).clicked() {
+                                    if icon_button(
+                                        ui,
+                                        &palette,
+                                        Icon::Close,
+                                        false,
+                                        Vec2::splat(ROW_COMPACT),
+                                        14.0,
+                                    )
+                                    .on_hover_text(lang.tr("Tutup seleksi", "Close selection"))
+                                    .clicked()
+                                    {
                                         self.library_select_mode = false;
                                         self.library_selected_ids.clear();
                                     }
                                 });
                             });
                         });
-                    ui.add_space(10.0);
+                    ui.add_space(SPACE_MD);
                 }
 
                 // --- AREA KONTEN TERPADU DALAM SATU VERTICAL SCROLL AREA (ANTI-OVERLAP) ---
@@ -1477,14 +1572,12 @@ impl RustNotesApp {
                         // 1. Subfolders Grid (Responsif per baris, juga Drop Target untuk Drag & Drop!)
                         if !current_subfolders.is_empty() {
                             ui.label(
-                                RichText::new(lang.tr("Folder", "Folders"))
-                                    .size(12.0)
-                                    .strong()
+                                ui_medium(ctx, lang.tr("Folder", "Folders"), TYPE_META)
                                     .color(palette.text_muted),
                             );
-                            ui.add_space(6.0);
+                            ui.add_space(SPACE_SM);
 
-                            let folder_gap = 12.0;
+                            let folder_gap = SPACE_MD;
                             let (f_cols, f_card_w) = compute_folder_grid(avail_w, 0.0, folder_gap);
                             let f_card_h = 68.0;
 
@@ -1549,12 +1642,12 @@ impl RustNotesApp {
                                         } else {
                                             palette.border_subtle
                                         };
-                                        painter.rect_filled(rect, 8.0, bg_col);
+                                        painter.rect_filled(rect, RADIUS_LG, bg_col);
                                         painter.rect_stroke(
                                             rect,
-                                            8.0,
+                                            RADIUS_LG,
                                             Stroke::new(
-                                                if is_drop_target { 2.0 } else { 1.0_f32 },
+                                                if is_drop_target { 1.5_f32 } else { 1.0_f32 },
                                                 border_col,
                                             ),
                                             StrokeKind::Inside,
@@ -1565,23 +1658,23 @@ impl RustNotesApp {
                                                 Vec2::new(rect.width(), 4.0),
                                             ),
                                             CornerRadius {
-                                                nw: 8,
-                                                ne: 8,
+                                                nw: 12,
+                                                ne: 12,
                                                 se: 0,
                                                 sw: 0,
                                             },
                                             folder.color.to_color32(),
                                         );
 
-                                        painter.text(
-                                            rect.left_top() + Vec2::new(10.0, 15.0),
-                                            egui::Align2::LEFT_TOP,
-                                            "📁",
-                                            FontId::proportional(20.0),
-                                            palette.text_primary,
+                                        paint_icon(
+                                            &painter,
+                                            Pos2::new(rect.left() + 20.0, rect.center().y),
+                                            18.0,
+                                            palette.text_secondary,
+                                            Icon::Folder,
                                         );
 
-                                        let name_font = FontId::proportional(13.5);
+                                        let name_font = FontId::proportional(TYPE_BODY);
                                         let fitted_name = fit_title_to_width(
                                             &painter,
                                             &folder.name,
@@ -1590,7 +1683,7 @@ impl RustNotesApp {
                                             (f_card_w - 52.0).max(40.0),
                                         );
                                         painter.text(
-                                            rect.left_top() + Vec2::new(38.0, 14.0),
+                                            rect.left_top() + Vec2::new(40.0, 16.0),
                                             egui::Align2::LEFT_TOP,
                                             fitted_name,
                                             name_font,
@@ -1601,28 +1694,28 @@ impl RustNotesApp {
                                             lang.tr("Lepas di sini", "Drop here").to_string()
                                         } else if sub_cnt > 0 {
                                             match lang {
-                                                crate::model::AppLanguage::Indonesian => {
+                                                AppLanguage::Indonesian => {
                                                     format!("{item_cnt} buku · {sub_cnt} folder")
                                                 }
-                                                crate::model::AppLanguage::English => {
+                                                AppLanguage::English => {
                                                     format!("{item_cnt} notes · {sub_cnt} folders")
                                                 }
                                             }
                                         } else {
                                             match lang {
-                                                crate::model::AppLanguage::Indonesian => {
+                                                AppLanguage::Indonesian => {
                                                     format!("{item_cnt} buku")
                                                 }
-                                                crate::model::AppLanguage::English => {
+                                                AppLanguage::English => {
                                                     format!("{item_cnt} items")
                                                 }
                                             }
                                         };
                                         painter.text(
-                                            rect.left_top() + Vec2::new(38.0, 38.0),
+                                            rect.left_top() + Vec2::new(40.0, 38.0),
                                             egui::Align2::LEFT_TOP,
                                             sub_label,
-                                            FontId::proportional(11.0),
+                                            FontId::proportional(TYPE_META),
                                             if is_drop_target {
                                                 palette.accent_text
                                             } else {
@@ -1635,7 +1728,7 @@ impl RustNotesApp {
                                         }
                                         resp.context_menu(|ui| {
                                             if ui
-                                                .button(lang.tr("📂 Buka Folder", "📂 Open Folder"))
+                                                .button(lang.tr("Buka Folder", "Open Folder"))
                                                 .clicked()
                                             {
                                                 action_open_folder = Some(folder.id.clone());
@@ -1643,8 +1736,8 @@ impl RustNotesApp {
                                             }
                                             if ui
                                                 .button(lang.tr(
-                                                    "✏ Ubah Nama & Warna...",
-                                                    "✏ Rename & Color...",
+                                                    "Ubah Nama & Warna",
+                                                    "Rename & Color",
                                                 ))
                                                 .clicked()
                                             {
@@ -1659,8 +1752,8 @@ impl RustNotesApp {
                                             if ui
                                                 .button(
                                                     RichText::new(lang.tr(
-                                                        "🗑 Hapus Folder",
-                                                        "🗑 Delete Folder",
+                                                        "Hapus Folder",
+                                                        "Delete Folder",
                                                     ))
                                                     .color(palette.danger),
                                                 )
@@ -1672,63 +1765,96 @@ impl RustNotesApp {
                                         });
                                     }
                                 });
-                                ui.add_space(10.0);
+                                ui.add_space(SPACE_MD);
                             }
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_SM);
                         }
 
-                        // 2. Empty state when no notebooks and (if Documents) no subfolders or search is empty
+                        // 2. Context-aware Empty State
                         if notebooks_to_show.is_empty() {
                             if current_subfolders.is_empty() {
                                 ui.vertical_centered(|ui| {
                                     ui.add_space(64.0);
-                                    ui.label(RichText::new("📖").size(52.0));
-                                    ui.add_space(10.0);
-                                    ui.heading(
-                                        RichText::new(if !query.is_empty() {
-                                            lang.tr(
-                                                "Tidak ditemukan hasil cocok",
-                                                "No matching notes found",
+                                    let (empty_icon, empty_title, empty_sub, show_create_cta) =
+                                        if !query.is_empty() {
+                                            (
+                                                Icon::Search,
+                                                lang.tr(
+                                                    "Tidak ditemukan hasil cocok",
+                                                    "No matching notes found",
+                                                ),
+                                                lang.tr(
+                                                    "Coba kata kunci lain atau bersihkan kolom pencarian",
+                                                    "Try a different keyword or clear the search filter",
+                                                ),
+                                                false,
                                             )
                                         } else if self.current_nav_view == NavView::Trash {
-                                            lang.tr("Sampah kosong", "Trash is empty")
+                                            (
+                                                Icon::Trash,
+                                                lang.tr("Sampah kosong", "Trash is empty"),
+                                                lang.tr(
+                                                    "Buku catatan yang dihapus akan tampil di sini sebelum dihapus permanen",
+                                                    "Deleted notebooks appear here before permanent removal",
+                                                ),
+                                                false,
+                                            )
                                         } else if self.current_nav_view == NavView::Favorites {
-                                            lang.tr(
-                                                "Belum ada buku favorit",
-                                                "No favorite notebooks yet",
+                                            (
+                                                Icon::BookmarkRibbon,
+                                                lang.tr(
+                                                    "Belum ada buku favorit",
+                                                    "No favorite notebooks yet",
+                                                ),
+                                                lang.tr(
+                                                    "Tandai buku penting dengan pita pembatas untuk akses cepat",
+                                                    "Bookmark important notebooks with the ribbon for quick access",
+                                                ),
+                                                false,
                                             )
                                         } else {
-                                            lang.tr(
-                                                "Belum ada buku catatan",
-                                                "No notebooks here yet",
+                                            (
+                                                Icon::BrandNotebook,
+                                                lang.tr(
+                                                    "Belum ada buku catatan",
+                                                    "No notebooks yet",
+                                                ),
+                                                lang.tr(
+                                                    "Buat buku catatan baru atau seret berkas PDF ke jendela ini",
+                                                    "Create a new notebook or drop a PDF file into this window",
+                                                ),
+                                                true,
                                             )
-                                        })
-                                        .size(20.0)
-                                        .color(palette.text_primary),
+                                        };
+                                    let (ill_rect, _) =
+                                        ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
+                                    paint_empty_state_illustration(
+                                        ui.painter(),
+                                        ill_rect.center(),
+                                        &palette,
+                                        empty_icon,
                                     );
+                                    ui.add_space(SPACE_MD);
                                     ui.label(
-                                        RichText::new(lang.tr(
-                                            "Buat buku catatan baru atau seret file PDF ke jendela ini.",
-                                            "Create a new notebook or drop a PDF file into this window.",
-                                        ))
-                                        .size(13.0)
-                                        .color(palette.text_muted),
+                                        ui_medium(ctx, empty_title, TYPE_HEADING)
+                                            .color(palette.text_primary),
                                     );
-                                    if self.current_nav_view != NavView::Trash && query.is_empty() {
-                                        ui.add_space(14.0);
-                                        let btn = Button::new(
-                                            RichText::new(lang.tr(
-                                                "+  Buat Buku Catatan",
-                                                "+  Create Notebook",
-                                            ))
-                                            .size(13.5)
-                                            .strong()
-                                            .color(Color32::WHITE),
+                                    ui.add_space(SPACE_XS);
+                                    ui.label(
+                                        RichText::new(empty_sub)
+                                            .size(TYPE_SECONDARY)
+                                            .color(palette.text_muted),
+                                    );
+                                    if show_create_cta {
+                                        ui.add_space(SPACE_LG);
+                                        if primary_action_button(
+                                            ui,
+                                            &palette,
+                                            lang.tr("Buat Buku Catatan", "Create Notebook"),
+                                            156.0,
                                         )
-                                        .fill(palette.accent)
-                                        .corner_radius(18.0)
-                                        .min_size(Vec2::new(158.0, 36.0));
-                                        if ui.add(btn).clicked() {
+                                        .clicked()
+                                        {
                                             self.show_new_notebook_modal = true;
                                             self.new_notebook_title.clear();
                                         }
@@ -1740,22 +1866,122 @@ impl RustNotesApp {
 
                         if !current_subfolders.is_empty() {
                             ui.label(
-                                RichText::new(lang.tr("Buku Catatan", "Notebooks"))
-                                    .size(12.0)
-                                    .strong()
+                                ui_medium(ctx, lang.tr("Buku Catatan", "Notebooks"), TYPE_META)
                                     .color(palette.text_muted),
                             );
-                            ui.add_space(6.0);
+                            ui.add_space(SPACE_SM);
                         }
 
                         let ctrl_held =
                             ctx.input(|i| i.modifiers.command || i.modifiers.ctrl);
 
+                        let show_nb_context_menu =
+                            |ui: &mut egui::Ui,
+                             orig_idx: usize,
+                             note: &Notebook,
+                             to_restore: &mut Option<usize>,
+                             to_delete_perm: &mut Option<(String, String)>,
+                             to_open: &mut Option<String>,
+                             to_rename_nb: &mut Option<(String, String, Color32)>,
+                             to_toggle_fav: &mut Option<usize>,
+                             to_duplicate: &mut Option<usize>,
+                             action_move_nb: &mut Option<String>,
+                             to_export_zip: &mut Option<(String, String)>,
+                             to_trash: &mut Option<usize>| {
+                                if note.trashed {
+                                    if ui
+                                        .button(lang.tr("Pulihkan Buku", "Restore Notebook"))
+                                        .clicked()
+                                    {
+                                        *to_restore = Some(orig_idx);
+                                        ui.close_menu();
+                                    }
+                                    if ui
+                                        .button(
+                                            RichText::new(
+                                                lang.tr("Hapus Permanen", "Delete Permanently"),
+                                            )
+                                            .color(palette.danger),
+                                        )
+                                        .clicked()
+                                    {
+                                        *to_delete_perm =
+                                            Some((note.id.clone(), note.title.clone()));
+                                        ui.close_menu();
+                                    }
+                                } else {
+                                    if ui.button(lang.tr("Buka", "Open")).clicked() {
+                                        *to_open = Some(note.id.clone());
+                                        ui.close_menu();
+                                    }
+                                    if ui
+                                        .button(lang.tr(
+                                            "Ubah Nama & Sampul",
+                                            "Rename & Edit Cover",
+                                        ))
+                                        .clicked()
+                                    {
+                                        *to_rename_nb = Some((
+                                            note.id.clone(),
+                                            note.title.clone(),
+                                            note.cover_color.to_color32(),
+                                        ));
+                                        ui.close_menu();
+                                    }
+                                    let fav_text = if note.favorite {
+                                        lang.tr("Hapus dari Favorit", "Remove Favorite")
+                                    } else {
+                                        lang.tr("Tambah ke Favorit", "Add to Favorites")
+                                    };
+                                    if ui.button(fav_text).clicked() {
+                                        *to_toggle_fav = Some(orig_idx);
+                                        ui.close_menu();
+                                    }
+                                    if ui.button(lang.tr("Duplikasi", "Duplicate")).clicked() {
+                                        *to_duplicate = Some(orig_idx);
+                                        ui.close_menu();
+                                    }
+                                    ui.separator();
+                                    if ui
+                                        .button(lang.tr("Pindah ke Folder", "Move to Folder"))
+                                        .clicked()
+                                    {
+                                        *action_move_nb = Some(note.id.clone());
+                                        ui.close_menu();
+                                    }
+                                    ui.separator();
+                                    if ui
+                                        .button(lang.tr(
+                                            "Ekspor sebagai .rnote",
+                                            "Export as .rnote",
+                                        ))
+                                        .clicked()
+                                    {
+                                        *to_export_zip =
+                                            Some((note.id.clone(), note.title.clone()));
+                                        ui.close_menu();
+                                    }
+                                    ui.separator();
+                                    if ui
+                                        .button(
+                                            RichText::new(
+                                                lang.tr("Pindah ke Sampah", "Move to Trash"),
+                                            )
+                                            .color(palette.danger),
+                                        )
+                                        .clicked()
+                                    {
+                                        *to_trash = Some(orig_idx);
+                                        ui.close_menu();
+                                    }
+                                }
+                            };
+
                         match self.library_view_style {
                             LibraryViewStyle::Grid => {
-                                let gap_x = 16.0;
+                                let gap_x = SPACE_LG;
                                 let metrics = compute_responsive_grid(
-                                    avail_w, 0.0, gap_x, 118.0, 134.0, 162.0, 1.29,
+                                    avail_w, 0.0, gap_x, 120.0, 136.0, 164.0, 1.29,
                                 );
 
                                 for row in notebooks_to_show.chunks(metrics.cols) {
@@ -1785,7 +2011,6 @@ impl RustNotesApp {
                                                     Sense::click_and_drag(),
                                                 );
 
-                                                // Drag initiation
                                                 if resp.drag_started() && !note.trashed {
                                                     let ids = if is_selected
                                                         && !self.library_selected_ids.is_empty()
@@ -1802,7 +2027,7 @@ impl RustNotesApp {
                                                 }
 
                                                 let painter = ui.painter_at(rect);
-                                                draw_goodnotes_cover(
+                                                draw_rustnotes_cover(
                                                     &painter,
                                                     rect,
                                                     &note.title,
@@ -1810,109 +2035,112 @@ impl RustNotesApp {
                                                     note.favorite,
                                                 );
 
+                                                let cover_rounding = CornerRadius {
+                                                    nw: 2,
+                                                    ne: 10,
+                                                    se: 10,
+                                                    sw: 2,
+                                                };
                                                 if is_being_dragged {
                                                     painter.rect_filled(
                                                         rect,
-                                                        0.0,
+                                                        cover_rounding,
                                                         Color32::from_rgba_unmultiplied(
                                                             0, 0, 0, 90,
                                                         ),
                                                     );
                                                 }
 
-                                                // Outline border for selection / hover
                                                 if is_selected {
                                                     painter.rect_stroke(
                                                         rect,
-                                                        CornerRadius {
-                                                            nw: 0,
-                                                            ne: 12,
-                                                            se: 12,
-                                                            sw: 0,
-                                                        },
-                                                        Stroke::new(2.5_f32, palette.accent),
+                                                        cover_rounding,
+                                                        Stroke::new(2.0_f32, palette.accent),
                                                         StrokeKind::Inside,
                                                     );
                                                 } else if resp.hovered() {
                                                     painter.rect_stroke(
                                                         rect,
-                                                        CornerRadius {
-                                                            nw: 0,
-                                                            ne: 12,
-                                                            se: 12,
-                                                            sw: 0,
-                                                        },
-                                                        Stroke::new(2.0_f32, palette.border_accent),
+                                                        cover_rounding,
+                                                        Stroke::new(1.5_f32, palette.border_accent),
                                                         StrokeKind::Inside,
                                                     );
                                                 }
 
-                                                // Selection Checkbox Badge (top-left on select mode or selected)
+                                                // Selection Checkbox Badge
                                                 if self.library_select_mode || is_selected {
                                                     let cb_rect = Rect::from_min_size(
-                                                        rect.left_top() + Vec2::new(14.0, 8.0),
-                                                        Vec2::new(20.0, 20.0),
+                                                        rect.left_top()
+                                                            + Vec2::new(16.0, SPACE_SM),
+                                                        Vec2::splat(20.0),
                                                     );
                                                     painter.rect_filled(
                                                         cb_rect,
-                                                        5.0,
+                                                        RADIUS_SM,
                                                         if is_selected {
                                                             palette.accent
                                                         } else {
                                                             Color32::from_rgba_unmultiplied(
-                                                                20, 24, 32, 180,
+                                                                20, 20, 22, 180,
                                                             )
                                                         },
                                                     );
                                                     painter.rect_stroke(
                                                         cb_rect,
-                                                        5.0,
-                                                        Stroke::new(1.2_f32, Color32::WHITE),
+                                                        RADIUS_SM,
+                                                        Stroke::new(1.0_f32, Color32::WHITE),
                                                         StrokeKind::Outside,
                                                     );
                                                     if is_selected {
-                                                        painter.text(
+                                                        paint_icon(
+                                                            &painter,
                                                             cb_rect.center(),
-                                                            egui::Align2::CENTER_CENTER,
-                                                            "✓",
-                                                            FontId::proportional(13.0),
+                                                            12.0,
                                                             Color32::WHITE,
+                                                            Icon::Check,
                                                         );
                                                     }
                                                 }
 
-                                                // Hover quick star button (bottom-left of cover, away from spine)
-                                                let star_rect = Rect::from_min_size(
-                                                    rect.left_bottom() + Vec2::new(14.0, -28.0),
-                                                    Vec2::new(22.0, 22.0),
+                                                // Hover quick-bookmark ribbon button (bottom-left away from spine)
+                                                let fav_rect = Rect::from_min_size(
+                                                    rect.left_bottom() + Vec2::new(16.0, -30.0),
+                                                    Vec2::splat(24.0),
                                                 );
                                                 let ptr_pos = ctx.input(|i| i.pointer.hover_pos());
                                                 let card_hovered = resp.hovered()
                                                     || ptr_pos.is_some_and(|p| rect.contains(p));
-                                                let star_hovered =
-                                                    ptr_pos.is_some_and(|p| star_rect.contains(p));
+                                                let fav_hovered =
+                                                    ptr_pos.is_some_and(|p| fav_rect.contains(p));
                                                 let mut handled_overlay_click = false;
 
-                                                if card_hovered && !note.trashed && !self.library_select_mode {
+                                                if card_hovered
+                                                    && !note.trashed
+                                                    && !self.library_select_mode
+                                                {
                                                     painter.rect_filled(
-                                                        star_rect,
-                                                        6.0,
+                                                        fav_rect,
+                                                        RADIUS_SM,
                                                         Color32::from_rgba_unmultiplied(
-                                                            20, 24, 30, 175,
+                                                            20, 20, 22, 180,
                                                         ),
                                                     );
-                                                    painter.text(
-                                                        star_rect.center(),
-                                                        egui::Align2::CENTER_CENTER,
-                                                        if note.favorite { "★" } else { "☆" },
-                                                        FontId::proportional(13.0),
+                                                    paint_icon(
+                                                        &painter,
+                                                        fav_rect.center(),
+                                                        13.0,
                                                         if note.favorite {
-                                                            Color32::from_rgb(255, 204, 0)
+                                                            Color32::from_rgb(229, 182, 58)
                                                         } else {
                                                             Color32::WHITE
                                                         },
+                                                        if note.favorite {
+                                                            Icon::BookmarkRibbonFilled
+                                                        } else {
+                                                            Icon::BookmarkRibbon
+                                                        },
                                                     );
-                                                    if resp.clicked() && star_hovered {
+                                                    if resp.clicked() && fav_hovered {
                                                         to_toggle_fav = Some(*orig_idx);
                                                         handled_overlay_click = true;
                                                     }
@@ -1927,124 +2155,24 @@ impl RustNotesApp {
                                                 }
 
                                                 resp.context_menu(|ui| {
-                                                    if note.trashed {
-                                                        if ui
-                                                            .button(lang.tr(
-                                                                "↩ Pulihkan Buku",
-                                                                "↩ Restore Notebook",
-                                                            ))
-                                                            .clicked()
-                                                        {
-                                                            to_restore = Some(*orig_idx);
-                                                            ui.close_menu();
-                                                        }
-                                                        if ui
-                                                            .button(
-                                                                RichText::new(lang.tr(
-                                                                    "❌ Hapus Permanen",
-                                                                    "❌ Delete Permanently",
-                                                                ))
-                                                                .color(palette.danger),
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            to_delete_perm = Some((
-                                                                note.id.clone(),
-                                                                note.title.clone(),
-                                                            ));
-                                                            ui.close_menu();
-                                                        }
-                                                    } else {
-                                                        if ui
-                                                            .button(lang.tr("📖 Buka", "📖 Open"))
-                                                            .clicked()
-                                                        {
-                                                            to_open = Some(note.id.clone());
-                                                            ui.close_menu();
-                                                        }
-                                                        if ui
-                                                            .button(lang.tr(
-                                                                "✏ Ubah Nama & Sampul...",
-                                                                "✏ Rename & Cover...",
-                                                            ))
-                                                            .clicked()
-                                                        {
-                                                            to_rename_nb = Some((
-                                                                note.id.clone(),
-                                                                note.title.clone(),
-                                                                note.cover_color.to_color32(),
-                                                            ));
-                                                            ui.close_menu();
-                                                        }
-                                                        let fav_text = if note.favorite {
-                                                            lang.tr(
-                                                                "★ Hapus dari Favorit",
-                                                                "★ Remove Favorite",
-                                                            )
-                                                        } else {
-                                                            lang.tr(
-                                                                "☆ Tambah ke Favorit",
-                                                                "☆ Add to Favorites",
-                                                            )
-                                                        };
-                                                        if ui.button(fav_text).clicked() {
-                                                            to_toggle_fav = Some(*orig_idx);
-                                                            ui.close_menu();
-                                                        }
-                                                        if ui
-                                                            .button(lang.tr(
-                                                                "📄 Duplikasi",
-                                                                "📄 Duplicate",
-                                                            ))
-                                                            .clicked()
-                                                        {
-                                                            to_duplicate = Some(*orig_idx);
-                                                            ui.close_menu();
-                                                        }
-                                                        ui.separator();
-                                                        if ui
-                                                            .button(lang.tr(
-                                                                "📁 Pindah ke Folder...",
-                                                                "📁 Move to Folder...",
-                                                            ))
-                                                            .clicked()
-                                                        {
-                                                            action_move_nb = Some(note.id.clone());
-                                                            ui.close_menu();
-                                                        }
-                                                        ui.separator();
-                                                        if ui
-                                                            .button(lang.tr(
-                                                                "📦 Ekspor sebagai .rnote...",
-                                                                "📦 Export as .rnote...",
-                                                            ))
-                                                            .clicked()
-                                                        {
-                                                            to_export_zip = Some((
-                                                                note.id.clone(),
-                                                                note.title.clone(),
-                                                            ));
-                                                            ui.close_menu();
-                                                        }
-                                                        ui.separator();
-                                                        if ui
-                                                            .button(
-                                                                RichText::new(lang.tr(
-                                                                    "🗑 Pindah ke Sampah",
-                                                                    "🗑 Move to Trash",
-                                                                ))
-                                                                .color(palette.danger),
-                                                            )
-                                                            .clicked()
-                                                        {
-                                                            to_trash = Some(*orig_idx);
-                                                            ui.close_menu();
-                                                        }
-                                                    }
+                                                    show_nb_context_menu(
+                                                        ui,
+                                                        *orig_idx,
+                                                        note,
+                                                        &mut to_restore,
+                                                        &mut to_delete_perm,
+                                                        &mut to_open,
+                                                        &mut to_rename_nb,
+                                                        &mut to_toggle_fav,
+                                                        &mut to_duplicate,
+                                                        &mut action_move_nb,
+                                                        &mut to_export_zip,
+                                                        &mut to_trash,
+                                                    );
                                                 });
 
-                                                ui.add_space(6.0);
-                                                let title_font = FontId::proportional(13.5);
+                                                ui.add_space(SPACE_SM);
+                                                let title_font = FontId::proportional(TYPE_BODY);
                                                 let card_title = fit_title_to_width(
                                                     ui.painter(),
                                                     &note.title,
@@ -2053,9 +2181,7 @@ impl RustNotesApp {
                                                     metrics.card_width,
                                                 );
                                                 ui.label(
-                                                    RichText::new(card_title)
-                                                        .strong()
-                                                        .size(13.5)
+                                                    ui_medium(ctx, card_title, TYPE_BODY)
                                                         .color(palette.text_primary),
                                                 );
 
@@ -2070,13 +2196,13 @@ impl RustNotesApp {
                                                     lang,
                                                 );
                                                 ui.label(
-                                                    RichText::new(format!(
-                                                        "{} {} · {}",
-                                                        note.pages.len(),
-                                                        page_str,
-                                                        rel_time
-                                                    ))
-                                                    .size(11.0)
+                                                    ui_mono(
+                                                        format!(
+                                                            "{} {page_str} · {rel_time}",
+                                                            note.pages.len()
+                                                        ),
+                                                        TYPE_META,
+                                                    )
                                                     .color(palette.text_muted),
                                                 );
                                                 if show_folder_badge && note.folder_id.is_some() {
@@ -2085,32 +2211,46 @@ impl RustNotesApp {
                                                         note.folder_id.as_deref(),
                                                         lang.tr("Dokumen", "Docs"),
                                                     );
-                                                    let path_font = FontId::proportional(10.0);
+                                                    let path_font =
+                                                        FontId::proportional(TYPE_META);
                                                     let fitted_path = fit_title_to_width(
                                                         ui.painter(),
                                                         &path_txt,
                                                         &path_font,
                                                         palette.text_secondary,
-                                                        metrics.card_width - 14.0,
+                                                        metrics.card_width - 16.0,
                                                     );
-                                                    ui.label(
-                                                        RichText::new(format!("📁 {fitted_path}"))
-                                                            .size(10.0)
-                                                            .color(palette.text_secondary),
-                                                    );
+                                                    ui.horizontal(|ui| {
+                                                        ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                                        let (ic_r, _) = ui.allocate_exact_size(
+                                                            Vec2::splat(12.0),
+                                                            Sense::hover(),
+                                                        );
+                                                        paint_icon(
+                                                            ui.painter(),
+                                                            ic_r.center(),
+                                                            11.0,
+                                                            palette.text_muted,
+                                                            Icon::Folder,
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(fitted_path)
+                                                                .size(TYPE_META)
+                                                                .color(palette.text_secondary),
+                                                        );
+                                                    });
                                                 }
                                                 if let Some(snip) = snippet {
                                                     ui.label(
-                                                        RichText::new(format!("🔍 {snip}"))
-                                                            .size(10.0)
+                                                        RichText::new(snip)
+                                                            .size(TYPE_META)
                                                             .color(palette.accent_text),
                                                     );
                                                 }
-                                                ui.add_space(10.0);
                                             });
                                         }
                                     });
-                                    ui.add_space(10.0);
+                                    ui.add_space(SPACE_LG);
                                 }
                             }
                             LibraryViewStyle::List => {
@@ -2120,7 +2260,7 @@ impl RustNotesApp {
                                     let note = &self.library.notebooks[*orig_idx];
                                     let nb_id = note.id.clone();
                                     let is_selected = self.library_selected_ids.contains(&nb_id);
-                                    let row_h = if snippet.is_some() { 58.0 } else { 48.0 };
+                                    let row_h = if snippet.is_some() { 60.0 } else { 48.0 };
 
                                     let (rect, resp) = ui.allocate_exact_size(
                                         Vec2::new(row_w, row_h),
@@ -2145,12 +2285,12 @@ impl RustNotesApp {
                                     } else {
                                         palette.bg_card
                                     };
-                                    painter.rect_filled(rect, 8.0, row_bg);
+                                    painter.rect_filled(rect, RADIUS_MD, row_bg);
                                     painter.rect_stroke(
                                         rect,
-                                        8.0,
+                                        RADIUS_MD,
                                         Stroke::new(
-                                            if is_selected { 1.5 } else { 1.0_f32 },
+                                            if is_selected { 1.5_f32 } else { 1.0_f32 },
                                             if is_selected {
                                                 palette.border_accent
                                             } else {
@@ -2171,15 +2311,15 @@ impl RustNotesApp {
                                         note.cover_color.to_color32(),
                                     );
 
-                                    let mut left_x = rect.left() + 16.0;
+                                    let mut left_x = rect.left() + SPACE_LG;
                                     if self.library_select_mode || is_selected {
                                         let cb = Rect::from_center_size(
                                             Pos2::new(left_x + 8.0, rect.center().y),
-                                            Vec2::new(16.0, 16.0),
+                                            Vec2::splat(16.0),
                                         );
                                         painter.rect_filled(
                                             cb,
-                                            4.0,
+                                            RADIUS_SM,
                                             if is_selected {
                                                 palette.accent
                                             } else {
@@ -2188,28 +2328,28 @@ impl RustNotesApp {
                                         );
                                         painter.rect_stroke(
                                             cb,
-                                            4.0,
+                                            RADIUS_SM,
                                             Stroke::new(1.0_f32, palette.border_strong),
                                             StrokeKind::Outside,
                                         );
                                         if is_selected {
-                                            painter.text(
+                                            paint_icon(
+                                                &painter,
                                                 cb.center(),
-                                                egui::Align2::CENTER_CENTER,
-                                                "✓",
-                                                FontId::proportional(11.0),
+                                                11.0,
                                                 Color32::WHITE,
+                                                Icon::Check,
                                             );
                                         }
-                                        left_x += 26.0;
+                                        left_x += 24.0;
                                     }
 
                                     let max_title_w = if show_meta_cols {
-                                        (row_w - 280.0).max(120.0)
+                                        (row_w - 288.0).max(120.0)
                                     } else {
-                                        (row_w - 90.0).max(80.0)
+                                        (row_w - 96.0).max(80.0)
                                     };
-                                    let title_font = FontId::proportional(14.0);
+                                    let title_font = FontId::proportional(TYPE_BODY);
                                     let fitted_title = fit_title_to_width(
                                         &painter,
                                         &note.title,
@@ -2217,45 +2357,54 @@ impl RustNotesApp {
                                         palette.text_primary,
                                         max_title_w,
                                     );
-                                    let title_y = if snippet.is_some() {
-                                        rect.top() + 10.0
-                                    } else {
-                                        rect.center().y - 7.0
-                                    };
-                                    painter.text(
-                                        Pos2::new(left_x, title_y),
-                                        egui::Align2::LEFT_TOP,
-                                        fitted_title,
-                                        title_font,
-                                        palette.text_primary,
-                                    );
                                     if let Some(snip) = snippet {
                                         painter.text(
-                                            Pos2::new(left_x, rect.top() + 31.0),
+                                            Pos2::new(left_x, rect.top() + 12.0),
                                             egui::Align2::LEFT_TOP,
-                                            format!("🔍 {snip}"),
-                                            FontId::proportional(11.0),
+                                            fitted_title,
+                                            title_font,
+                                            palette.text_primary,
+                                        );
+                                        painter.text(
+                                            Pos2::new(left_x, rect.top() + 34.0),
+                                            egui::Align2::LEFT_TOP,
+                                            snip,
+                                            FontId::proportional(TYPE_META),
                                             palette.accent_text,
+                                        );
+                                    } else {
+                                        painter.text(
+                                            Pos2::new(left_x, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            fitted_title,
+                                            title_font,
+                                            palette.text_primary,
                                         );
                                     }
 
-                                    // Star button + metadata on right
-                                    let star_rect = Rect::from_center_size(
+                                    // Bookmark ribbon button + metadata on right
+                                    let fav_rect = Rect::from_center_size(
                                         rect.right_center() - Vec2::new(22.0, 0.0),
-                                        Vec2::new(24.0, 24.0),
+                                        Vec2::splat(24.0),
                                     );
                                     let ptr_pos = ctx.input(|i| i.pointer.hover_pos());
-                                    let star_hovered =
-                                        ptr_pos.is_some_and(|p| star_rect.contains(p));
-                                    painter.text(
-                                        star_rect.center(),
-                                        egui::Align2::CENTER_CENTER,
-                                        if note.favorite { "★" } else { "☆" },
-                                        FontId::proportional(15.0),
+                                    let fav_hovered =
+                                        ptr_pos.is_some_and(|p| fav_rect.contains(p));
+                                    paint_icon(
+                                        &painter,
+                                        fav_rect.center(),
+                                        15.0,
                                         if note.favorite {
-                                            Color32::from_rgb(255, 204, 0)
+                                            palette.ribbon
+                                        } else if fav_hovered {
+                                            palette.text_primary
                                         } else {
                                             palette.text_muted
+                                        },
+                                        if note.favorite {
+                                            Icon::BookmarkRibbonFilled
+                                        } else {
+                                            Icon::BookmarkRibbon
                                         },
                                     );
 
@@ -2269,7 +2418,7 @@ impl RustNotesApp {
                                             format_relative_time(note.updated_at, now_ms, lang);
                                         let folder_txt = if note.folder_id.is_some() {
                                             format!(
-                                                "📁 {} · ",
+                                                "{} · ",
                                                 folder_path_label(
                                                     &self.library.folders,
                                                     note.folder_id.as_deref(),
@@ -2286,13 +2435,13 @@ impl RustNotesApp {
                                                 "{folder_txt}{} {page_str} · {rel}",
                                                 note.pages.len()
                                             ),
-                                            FontId::proportional(11.5),
+                                            FontId::monospace(TYPE_META),
                                             palette.text_muted,
                                         );
                                     }
 
                                     if resp.clicked() {
-                                        if star_hovered && !note.trashed {
+                                        if fav_hovered && !note.trashed {
                                             to_toggle_fav = Some(*orig_idx);
                                         } else if self.library_select_mode || ctrl_held {
                                             to_toggle_select = Some(nb_id.clone());
@@ -2302,101 +2451,22 @@ impl RustNotesApp {
                                     }
 
                                     resp.context_menu(|ui| {
-                                        if note.trashed {
-                                            if ui
-                                                .button(lang.tr(
-                                                    "↩ Pulihkan Buku",
-                                                    "↩ Restore Notebook",
-                                                ))
-                                                .clicked()
-                                            {
-                                                to_restore = Some(*orig_idx);
-                                                ui.close_menu();
-                                            }
-                                            if ui
-                                                .button(
-                                                    RichText::new(lang.tr(
-                                                        "❌ Hapus Permanen",
-                                                        "❌ Delete Permanently",
-                                                    ))
-                                                    .color(palette.danger),
-                                                )
-                                                .clicked()
-                                            {
-                                                to_delete_perm =
-                                                    Some((note.id.clone(), note.title.clone()));
-                                                ui.close_menu();
-                                            }
-                                        } else {
-                                            if ui
-                                                .button(lang.tr("📖 Buka", "📖 Open"))
-                                                .clicked()
-                                            {
-                                                to_open = Some(note.id.clone());
-                                                ui.close_menu();
-                                            }
-                                            if ui
-                                                .button(lang.tr(
-                                                    "✏ Ubah Nama & Sampul...",
-                                                    "✏ Rename & Cover...",
-                                                ))
-                                                .clicked()
-                                            {
-                                                to_rename_nb = Some((
-                                                    note.id.clone(),
-                                                    note.title.clone(),
-                                                    note.cover_color.to_color32(),
-                                                ));
-                                                ui.close_menu();
-                                            }
-                                            if ui
-                                                .button(lang.tr(
-                                                    "📁 Pindah ke Folder...",
-                                                    "📁 Move to Folder...",
-                                                ))
-                                                .clicked()
-                                            {
-                                                action_move_nb = Some(note.id.clone());
-                                                ui.close_menu();
-                                            }
-                                            if ui
-                                                .button(lang.tr(
-                                                    "📄 Duplikasi",
-                                                    "📄 Duplicate",
-                                                ))
-                                                .clicked()
-                                            {
-                                                to_duplicate = Some(*orig_idx);
-                                                ui.close_menu();
-                                            }
-                                            if ui
-                                                .button(lang.tr(
-                                                    "📦 Ekspor sebagai .rnote...",
-                                                    "📦 Export as .rnote...",
-                                                ))
-                                                .clicked()
-                                            {
-                                                to_export_zip =
-                                                    Some((note.id.clone(), note.title.clone()));
-                                                ui.close_menu();
-                                            }
-                                            ui.separator();
-                                            if ui
-                                                .button(
-                                                    RichText::new(lang.tr(
-                                                        "🗑 Pindah ke Sampah",
-                                                        "🗑 Move to Trash",
-                                                    ))
-                                                    .color(palette.danger),
-                                                )
-                                                .clicked()
-                                            {
-                                                to_trash = Some(*orig_idx);
-                                                ui.close_menu();
-                                            }
-                                        }
+                                        show_nb_context_menu(
+                                            ui,
+                                            *orig_idx,
+                                            note,
+                                            &mut to_restore,
+                                            &mut to_delete_perm,
+                                            &mut to_open,
+                                            &mut to_rename_nb,
+                                            &mut to_toggle_fav,
+                                            &mut to_duplicate,
+                                            &mut action_move_nb,
+                                            &mut to_export_zip,
+                                            &mut to_trash,
+                                        );
                                     });
-                                    ui.add_space(6.0);
+                                    ui.add_space(SPACE_SM);
                                 }
                             }
                         }
@@ -2415,25 +2485,22 @@ impl RustNotesApp {
                             let moved =
                                 self.move_notebooks_to_folder(&ids, target_folder_opt.as_deref());
                             if moved > 0 {
-                                self.toast_message = Some(match lang {
-                                    crate::model::AppLanguage::Indonesian => {
-                                        format!("📁 {moved} buku catatan dipindahkan.")
+                                self.set_toast_success(match lang {
+                                    AppLanguage::Indonesian => {
+                                        format!("{moved} buku catatan dipindahkan")
                                     }
-                                    crate::model::AppLanguage::English => {
-                                        format!("📁 Moved {moved} notebook(s).")
+                                    AppLanguage::English => {
+                                        format!("Moved {moved} notebook(s)")
                                     }
                                 });
                             }
                         }
                         LibraryDragPayload::Folder(fid) => {
                             if self.move_folder_to_parent(&fid, target_folder_opt.as_deref()) {
-                                self.toast_message = Some(
-                                    lang.tr(
-                                        "📁 Folder berhasil dipindahkan.",
-                                        "📁 Folder moved.",
-                                    )
-                                    .to_string(),
-                                );
+                                self.set_toast_success(lang.tr(
+                                    "Folder berhasil dipindahkan",
+                                    "Folder moved",
+                                ));
                             }
                         }
                     }
@@ -2520,18 +2587,15 @@ impl RustNotesApp {
                             let title = clone.title.clone();
                             self.library.notebooks.push(clone);
                             self.sync_library_index();
-                            self.toast_message = Some(format!(
+                            self.set_toast_success(format!(
                                 "{} {title}",
-                                lang.tr(
-                                    "📄 Buku catatan diduplikasi:",
-                                    "📄 Notebook duplicated:"
-                                )
+                                lang.tr("Buku catatan diduplikasi:", "Notebook duplicated:")
                             ));
                         }
                         Err(e) => {
-                            self.toast_message = Some(format!(
+                            self.set_toast_error(format!(
                                 "{}: {e}",
-                                lang.tr("⚠ Gagal menduplikasi buku", "⚠ Failed to duplicate")
+                                lang.tr("Gagal menduplikasi buku", "Failed to duplicate")
                             ));
                         }
                     }
@@ -2565,16 +2629,16 @@ impl RustNotesApp {
                     {
                         match export_notebook_to_rnote(&storage_dir, &nb_id, &path) {
                             Ok(()) => {
-                                self.toast_message = Some(format!(
-                                    "✅ {} '{nb_title}' {}",
+                                self.set_toast_success(format!(
+                                    "{} '{nb_title}' {}",
                                     lang.tr("Buku", "Notebook"),
-                                    lang.tr("berhasil diekspor ke .rnote.", "exported to .rnote.")
+                                    lang.tr("diekspor ke .rnote", "exported to .rnote")
                                 ));
                             }
                             Err(e) => {
-                                self.toast_message = Some(format!(
+                                self.set_toast_error(format!(
                                     "{}: {e}",
-                                    lang.tr("⚠ Gagal ekspor .rnote", "⚠ Failed to export .rnote")
+                                    lang.tr("Gagal ekspor .rnote", "Failed to export .rnote")
                                 ));
                             }
                         }
@@ -2585,7 +2649,7 @@ impl RustNotesApp {
         // Floating Drag & Drop Ghost Overlay + Cleanup
         if let Some(payload) = &self.library_drag_payload {
             if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
-                let drag_label = match payload {
+                let (drag_icon, drag_label) = match payload {
                     LibraryDragPayload::Notebooks(ids) if ids.len() == 1 => {
                         let title = self
                             .library
@@ -2594,16 +2658,15 @@ impl RustNotesApp {
                             .find(|n| n.id == ids[0])
                             .map(|n| n.title.as_str())
                             .unwrap_or("Notebook");
-                        format!("📖 {title}")
+                        (Icon::BrandNotebook, title.to_string())
                     }
-                    LibraryDragPayload::Notebooks(ids) => match lang {
-                        crate::model::AppLanguage::Indonesian => {
-                            format!("📚 Memindahkan {} buku", ids.len())
-                        }
-                        crate::model::AppLanguage::English => {
-                            format!("📚 Moving {} notebooks", ids.len())
-                        }
-                    },
+                    LibraryDragPayload::Notebooks(ids) => (
+                        Icon::Copy,
+                        match lang {
+                            AppLanguage::Indonesian => format!("Memindahkan {} buku", ids.len()),
+                            AppLanguage::English => format!("Moving {} notebooks", ids.len()),
+                        },
+                    ),
                     LibraryDragPayload::Folder(fid) => {
                         let name = self
                             .library
@@ -2612,26 +2675,34 @@ impl RustNotesApp {
                             .find(|f| f.id == *fid)
                             .map(|f| f.name.as_str())
                             .unwrap_or("Folder");
-                        format!("📁 {name}")
+                        (Icon::Folder, name.to_string())
                     }
                 };
                 egui::Area::new(egui::Id::new("library_drag_ghost"))
-                    .fixed_pos(pos + Vec2::new(14.0, 14.0))
+                    .fixed_pos(pos + Vec2::new(SPACE_MD, SPACE_MD))
                     .order(Order::Tooltip)
                     .interactable(false)
                     .show(ctx, |ui| {
-                        egui::Frame::NONE
-                            .fill(palette.bg_elevated)
+                        floating_card_frame(&palette)
                             .stroke(Stroke::new(1.5_f32, palette.accent))
-                            .corner_radius(8.0)
-                            .inner_margin(egui::Margin::symmetric(10, 6))
+                            .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8))
                             .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(drag_label)
-                                        .size(12.5)
-                                        .strong()
-                                        .color(palette.text_primary),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                    let (ic_r, _) =
+                                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                                    paint_icon(
+                                        ui.painter(),
+                                        ic_r.center(),
+                                        15.0,
+                                        palette.accent_text,
+                                        drag_icon,
+                                    );
+                                    ui.label(
+                                        ui_medium(ctx, drag_label, TYPE_SECONDARY)
+                                            .color(palette.text_primary),
+                                    );
+                                });
                             });
                     });
             }

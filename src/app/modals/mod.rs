@@ -330,7 +330,7 @@ mod tests {
         assert!(find_rendered_text_rects(&out_closed.shapes, "Format Berkas:").is_empty());
 
         // 2. Klik tombol About pada Library View harus mengaktifkan show_about_modal
-        let about_btn_rects = find_rendered_text_rects(&out_closed.shapes, "ℹ Tentang");
+        let about_btn_rects = find_rendered_text_rects(&out_closed.shapes, "Tentang");
         assert_eq!(about_btn_rects.len(), 1);
         click_point_in_view(&ctx, about_btn_rects[0].center(), |ctx| {
             app.render_library_view(ctx)
@@ -378,8 +378,7 @@ mod tests {
         let ctx = egui::Context::default();
 
         let out_initial = run_wide_frame(&ctx, |ctx| app.render_library_view(ctx));
-        let shortcut_btn_rects =
-            find_rendered_text_rects(&out_initial.shapes, "⌨ Pintasan Keyboard");
+        let shortcut_btn_rects = find_rendered_text_rects(&out_initial.shapes, "Pintasan Keyboard");
         assert_eq!(shortcut_btn_rects.len(), 1);
 
         click_point_in_view(&ctx, shortcut_btn_rects[0].center(), |ctx| {
