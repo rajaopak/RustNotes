@@ -1,9 +1,14 @@
+use super::icons::{self, Icon};
 use super::state::RustNotesApp;
+use super::theme::{
+    self, RADIUS_MD, RADIUS_SM, ROW_COMPACT, SIDEBAR_EDITOR_WIDTH, SPACE_SM, SPACE_XS, TYPE_META,
+    TYPE_SECONDARY, UiPalette,
+};
 use super::types::SidebarTab;
 use crate::model::{Page, PageTemplate, ShapeKind};
 use crate::storage::{app_storage_dir, export_notebook_to_pdf};
 use eframe::egui::{
-    self, Align, Button, Color32, FontId, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
+    self, Align, Color32, FontId, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
     StrokeKind, Vec2,
 };
 
@@ -12,75 +17,147 @@ impl RustNotesApp {
     pub fn render_editor_sidebar(&mut self, ctx: &egui::Context, nb_idx: usize) {
         let notebook_id = self.library.notebooks[nb_idx].id.clone();
         let lang = self.settings.language;
-        let palette = super::theme::UiPalette::from_ctx(ctx, self.settings.theme_mode);
+        let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
         if self.show_thumbnail_sidebar {
             egui::SidePanel::left("editor_thumbnail_sidebar")
-                .exact_width(185.0)
+                .exact_width(SIDEBAR_EDITOR_WIDTH)
                 .resizable(false)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(palette.bg_sidebar)
+                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_SM as i8)),
+                )
                 .show(ctx, |ui| {
-                    ui.add_space(8.0);
-
                     // Sidebar Tab Selector (Pages, Bookmarks, Outline)
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_XS;
                         let tabs = [
                             (
                                 SidebarTab::Thumbnails,
-                                lang.tr("📄 Halaman", "📄 Pages"),
+                                Icon::Grid,
+                                lang.tr("Halaman", "Pages"),
                             ),
                             (
                                 SidebarTab::Bookmarks,
-                                lang.tr("🔖 Penanda", "🔖 Marks"),
+                                Icon::BookmarkRibbon,
+                                lang.tr("Penanda", "Marks"),
                             ),
                             (
                                 SidebarTab::Outline,
-                                lang.tr("📑 Daftar Isi", "📑 Outline"),
+                                Icon::Outline,
+                                lang.tr("Daftar Isi", "Outline"),
                             ),
                         ];
-                        for (tab, label) in tabs {
+                        let tab_w = ((ui.available_width() - SPACE_XS * 2.0) / 3.0).max(58.0);
+                        for (tab, icon, label) in tabs {
                             let is_sel = self.sidebar_tab == tab;
-                            if ui
-                                .selectable_label(is_sel, RichText::new(label).size(11.0))
-                                .clicked()
-                            {
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::new(tab_w, 28.0), Sense::click());
+                            if ui.is_rect_visible(rect) {
+                                let hovered = resp.hovered();
+                                let fill = if is_sel {
+                                    palette.accent_soft_bg
+                                } else if hovered {
+                                    palette.btn_neutral_hover
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                let border = if is_sel {
+                                    Stroke::new(1.0_f32, palette.border_accent)
+                                } else if hovered {
+                                    Stroke::new(1.0_f32, palette.border_subtle)
+                                } else {
+                                    Stroke::NONE
+                                };
+                                let fg = if is_sel {
+                                    palette.accent_text
+                                } else if hovered {
+                                    palette.text_primary
+                                } else {
+                                    palette.text_secondary
+                                };
+                                let icon_col = if !is_sel && tab == SidebarTab::Bookmarks {
+                                    palette.ribbon
+                                } else {
+                                    fg
+                                };
+                                ui.painter()
+                                    .rect(rect, RADIUS_MD, fill, border, StrokeKind::Inside);
+                                icons::paint_icon(
+                                    ui.painter(),
+                                    Pos2::new(rect.left() + 12.0, rect.center().y),
+                                    12.0,
+                                    icon_col,
+                                    icon,
+                                );
+                                ui.painter().text(
+                                    Pos2::new(rect.left() + 23.0, rect.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    label,
+                                    FontId::proportional(11.0),
+                                    fg,
+                                );
+                            }
+                            if resp.clicked() {
                                 self.sidebar_tab = tab;
                             }
                         }
                     });
+                    ui.add_space(SPACE_XS);
                     ui.separator();
+                    ui.add_space(SPACE_XS);
 
                     match self.sidebar_tab {
                         SidebarTab::Thumbnails => {
                             let page_count = self.library.notebooks[nb_idx].pages.len();
                             ui.horizontal(|ui| {
+                                ui.set_height(28.0);
+                                ui.spacing_mut().item_spacing.x = SPACE_XS;
                                 if self.thumb_select_mode {
                                     ui.label(
-                                        RichText::new(format!(
-                                            "{} {}",
-                                            self.thumb_selected_pages.len(),
-                                            lang.tr("dipilih", "selected")
-                                        ))
-                                        .strong()
+                                        theme::ui_medium(
+                                            ctx,
+                                            format!(
+                                                "{} {}",
+                                                self.thumb_selected_pages.len(),
+                                                lang.tr("dipilih", "selected")
+                                            ),
+                                            TYPE_SECONDARY,
+                                        )
                                         .color(palette.text_primary),
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui
-                                            .button("✕")
-                                            .on_hover_text(lang.tr(
-                                                "Batal mode seleksi",
-                                                "Exit selection mode",
-                                            ))
-                                            .clicked()
+                                        if icons::icon_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Close,
+                                            false,
+                                            Vec2::splat(28.0),
+                                            13.0,
+                                        )
+                                        .on_hover_text(lang.tr(
+                                            "Batal mode seleksi",
+                                            "Exit selection mode",
+                                        ))
+                                        .clicked()
                                         {
                                             self.thumb_select_mode = false;
                                             self.thumb_selected_pages.clear();
                                         }
-                                        if ui
-                                            .button(lang.tr("Semua", "All"))
-                                            .on_hover_text(lang.tr(
-                                                "Pilih semua halaman",
-                                                "Select all pages",
-                                            ))
-                                            .clicked()
+                                        if icons::icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Check,
+                                            lang.tr("Semua", "All"),
+                                            false,
+                                            72.0,
+                                        )
+                                        .on_hover_text(lang.tr(
+                                            "Pilih semua halaman",
+                                            "Select all pages",
+                                        ))
+                                        .clicked()
                                         {
                                             for i in 0..page_count {
                                                 self.thumb_selected_pages.insert(i);
@@ -89,28 +166,43 @@ impl RustNotesApp {
                                     });
                                 } else {
                                     ui.label(
-                                        RichText::new(lang.tr("Pratinjau", "Thumbnails"))
-                                            .strong()
-                                            .color(palette.text_primary),
+                                        theme::ui_medium(
+                                            ctx,
+                                            lang.tr("Pratinjau", "Thumbnails"),
+                                            TYPE_SECONDARY,
+                                        )
+                                        .color(palette.text_primary),
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui
-                                            .button(lang.tr("➕ Hal.", "➕ Add"))
-                                            .on_hover_text(lang.tr(
-                                                "Atur & Tambah Halaman Baru",
-                                                "Configure & Add New Page",
-                                            ))
-                                            .clicked()
+                                        if icons::icon_button(
+                                            ui,
+                                            &palette,
+                                            Icon::FilePlus,
+                                            false,
+                                            Vec2::splat(28.0),
+                                            14.0,
+                                        )
+                                        .on_hover_text(lang.tr(
+                                            "Tambah halaman baru",
+                                            "Add new page",
+                                        ))
+                                        .clicked()
                                         {
                                             self.open_add_page_modal(nb_idx);
                                         }
-                                        if ui
-                                            .button(lang.tr("☑ Pilih", "☑ Select"))
-                                            .on_hover_text(lang.tr(
-                                                "Pilih multi halaman untuk aksi massal",
-                                                "Select multiple pages for bulk actions",
-                                            ))
-                                            .clicked()
+                                        if icons::icon_button(
+                                            ui,
+                                            &palette,
+                                            Icon::CheckSquare,
+                                            false,
+                                            Vec2::splat(28.0),
+                                            14.0,
+                                        )
+                                        .on_hover_text(lang.tr(
+                                            "Pilih beberapa halaman untuk aksi massal",
+                                            "Select multiple pages for bulk actions",
+                                        ))
+                                        .clicked()
                                         {
                                             self.thumb_select_mode = true;
                                             self.thumb_selected_pages.clear();
@@ -122,18 +214,24 @@ impl RustNotesApp {
 
                             // Bulk Actions Toolbar jika dalam mode multi-select
                             if self.thumb_select_mode && !self.thumb_selected_pages.is_empty() {
-                                ui.add_space(4.0);
+                                ui.add_space(SPACE_XS);
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.spacing_mut().item_spacing = Vec2::splat(SPACE_XS);
                                     // 1. Bulk Delete (hanya jika sisa minimal 1 halaman)
                                     if self.thumb_selected_pages.len() < page_count
-                                        && ui
-                                            .button(lang.tr("🗑 Hapus", "🗑 Delete"))
-                                            .on_hover_text(lang.tr(
-                                                "Hapus halaman terpilih",
-                                                "Delete selected pages",
-                                            ))
-                                            .clicked()
+                                        && icons::icon_text_button(
+                                            ui,
+                                            &palette,
+                                            Icon::Trash,
+                                            lang.tr("Hapus", "Delete"),
+                                            false,
+                                            96.0,
+                                        )
+                                        .on_hover_text(lang.tr(
+                                            "Hapus halaman terpilih",
+                                            "Delete selected pages",
+                                        ))
+                                        .clicked()
                                     {
                                         self.push_doc_undo(nb_idx);
                                         let to_delete: Vec<usize> =
@@ -147,23 +245,26 @@ impl RustNotesApp {
                                             .current_page_index
                                             .min(self.library.notebooks[nb_idx].pages.len().saturating_sub(1));
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message = Some(
-                                            lang.tr(
-                                                "🗑 Halaman terpilih berhasil dihapus.",
-                                                "🗑 Selected pages deleted.",
-                                            )
-                                            .to_string(),
-                                        );
+                                        self.set_toast_info(lang.tr(
+                                            "Halaman terpilih dihapus",
+                                            "Selected pages deleted",
+                                        ));
                                     }
 
                                     // 2. Bulk Duplicate
-                                    if ui
-                                        .button(lang.tr("📄 Salin", "📄 Copy"))
-                                        .on_hover_text(lang.tr(
-                                            "Gandakan halaman terpilih",
-                                            "Duplicate selected pages",
-                                        ))
-                                        .clicked()
+                                    if icons::icon_text_button(
+                                        ui,
+                                        &palette,
+                                        Icon::Copy,
+                                        lang.tr("Salin", "Copy"),
+                                        false,
+                                        92.0,
+                                    )
+                                    .on_hover_text(lang.tr(
+                                        "Gandakan halaman terpilih",
+                                        "Duplicate selected pages",
+                                    ))
+                                    .clicked()
                                     {
                                         self.push_doc_undo(nb_idx);
                                         let to_dup: Vec<usize> =
@@ -177,23 +278,26 @@ impl RustNotesApp {
                                         self.thumb_selected_pages.clear();
                                         self.thumb_select_mode = false;
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message = Some(
-                                            lang.tr(
-                                                "📄 Halaman terpilih berhasil digandakan.",
-                                                "📄 Selected pages duplicated.",
-                                            )
-                                            .to_string(),
-                                        );
+                                        self.set_toast_success(lang.tr(
+                                            "Halaman terpilih digandakan",
+                                            "Selected pages duplicated",
+                                        ));
                                     }
 
                                     // 3. Bulk Rotate 90 CW
-                                    if ui
-                                        .button(lang.tr("↻ Putar", "↻ Rotate"))
-                                        .on_hover_text(lang.tr(
-                                            "Putar halaman terpilih 90° CW",
-                                            "Rotate selected pages 90° CW",
-                                        ))
-                                        .clicked()
+                                    if icons::icon_text_button(
+                                        ui,
+                                        &palette,
+                                        Icon::RotateCw,
+                                        lang.tr("Putar", "Rotate"),
+                                        false,
+                                        92.0,
+                                    )
+                                    .on_hover_text(lang.tr(
+                                        "Putar halaman terpilih 90° searah jarum jam",
+                                        "Rotate selected pages 90° clockwise",
+                                    ))
+                                    .clicked()
                                     {
                                         self.push_doc_undo(nb_idx);
                                         for &idx in &self.thumb_selected_pages {
@@ -204,23 +308,26 @@ impl RustNotesApp {
                                             self.canvas_state.spatial_grid.rebuild(&p.objects);
                                         }
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message = Some(
-                                            lang.tr(
-                                                "↻ Halaman terpilih berhasil diputar 90°.",
-                                                "↻ Selected pages rotated 90°.",
-                                            )
-                                            .to_string(),
-                                        );
+                                        self.set_toast_info(lang.tr(
+                                            "Halaman terpilih diputar 90°",
+                                            "Selected pages rotated 90°",
+                                        ));
                                     }
 
                                     // 4. Bulk Export to PDF
-                                    if ui
-                                        .button(lang.tr("📤 Ekspor", "📤 Export"))
-                                        .on_hover_text(lang.tr(
-                                            "Ekspor halaman terpilih ke PDF",
-                                            "Export selected pages to PDF",
-                                        ))
-                                        .clicked()
+                                    if icons::icon_text_button(
+                                        ui,
+                                        &palette,
+                                        Icon::Upload,
+                                        lang.tr("Ekspor", "Export"),
+                                        false,
+                                        96.0,
+                                    )
+                                    .on_hover_text(lang.tr(
+                                        "Ekspor halaman terpilih ke PDF",
+                                        "Export selected pages to PDF",
+                                    ))
+                                    .clicked()
                                     {
                                         let default_name = format!(
                                             "{}_selected.pdf",
@@ -245,20 +352,17 @@ impl RustNotesApp {
                                                 .collect();
                                             match export_notebook_to_pdf(&storage_dir, &temp_nb, &path) {
                                                 Ok(()) => {
-                                                    self.toast_message = Some(
-                                                        lang.tr(
-                                                            "✅ Halaman terpilih berhasil diekspor ke PDF.",
-                                                            "✅ Selected pages exported to PDF.",
-                                                        )
-                                                        .to_string(),
-                                                    );
+                                                    self.set_toast_success(lang.tr(
+                                                        "Halaman terpilih diekspor ke PDF",
+                                                        "Selected pages exported to PDF",
+                                                    ));
                                                 }
                                                 Err(e) => {
-                                                    self.toast_message = Some(format!(
+                                                    self.set_toast_error(format!(
                                                         "{}: {e}",
                                                         lang.tr(
-                                                            "⚠ Gagal ekspor PDF",
-                                                            "⚠ PDF export failed"
+                                                            "Gagal mengekspor PDF",
+                                                            "PDF export failed"
                                                         )
                                                     ));
                                                 }
@@ -267,6 +371,7 @@ impl RustNotesApp {
                                     }
                                 });
                             }
+                            ui.add_space(SPACE_XS);
                             ui.separator();
 
                             ScrollArea::vertical()
@@ -346,7 +451,7 @@ impl RustNotesApp {
                                                     let is_top = hover_y < rect.center().y;
                                                     let line_y = if is_top { rect.top() } else { rect.bottom() };
                                                     let indicator_stroke =
-                                                        Stroke::new(3.0_f32, Color32::from_rgb(0, 114, 206));
+                                                        Stroke::new(2.5_f32, palette.accent);
                                                     painter.line_segment(
                                                         [
                                                             Pos2::new(rect.left(), line_y),
@@ -357,12 +462,12 @@ impl RustNotesApp {
                                                     painter.circle_filled(
                                                         Pos2::new(rect.left() + 2.0, line_y),
                                                         4.0,
-                                                        Color32::from_rgb(0, 114, 206),
+                                                        palette.accent,
                                                     );
                                                     painter.circle_filled(
                                                         Pos2::new(rect.right() - 2.0, line_y),
                                                         4.0,
-                                                        Color32::from_rgb(0, 114, 206),
+                                                        palette.accent,
                                                     );
                                                 }
 
@@ -701,16 +806,23 @@ impl RustNotesApp {
                                                 }
                                             }
 
-                                            // Bookmark badge if page is bookmarked
+                                            // Bookmark badge if page is bookmarked (RustNotes ochre ribbon)
                                             if p.bookmarked {
-                                                let bm_pos = rect.right_top() + Vec2::new(-14.0, 12.0);
-                                                painter.text(
-                                                    bm_pos,
-                                                    egui::Align2::CENTER_CENTER,
-                                                    "🔖",
-                                                    FontId::proportional(11.0),
-                                                    Color32::from_rgb(255, 204, 0),
-                                                );
+                                                let rx = rect.right() - 16.0;
+                                                let ry = rect.top();
+                                                let rw = 10.0_f32;
+                                                let rh = 15.0_f32;
+                                                painter.add(egui::Shape::convex_polygon(
+                                                    vec![
+                                                        Pos2::new(rx, ry),
+                                                        Pos2::new(rx + rw, ry),
+                                                        Pos2::new(rx + rw, ry + rh),
+                                                        Pos2::new(rx + rw * 0.5, ry + rh - 4.0),
+                                                        Pos2::new(rx, ry + rh),
+                                                    ],
+                                                    palette.ribbon,
+                                                    Stroke::NONE,
+                                                ));
                                             }
 
                                             // Checkbox badge jika dalam mode multi-select
@@ -721,24 +833,29 @@ impl RustNotesApp {
                                                     Vec2::new(16.0, 16.0),
                                                 );
                                                 let badge_bg = if is_selected {
-                                                    Color32::from_rgb(0, 114, 206)
+                                                    palette.accent
                                                 } else {
-                                                    Color32::from_rgba_unmultiplied(30, 30, 30, 190)
+                                                    Color32::from_rgba_unmultiplied(
+                                                        palette.bg_elevated.r(),
+                                                        palette.bg_elevated.g(),
+                                                        palette.bg_elevated.b(),
+                                                        210,
+                                                    )
                                                 };
-                                                painter.rect_filled(badge_rect, 3.0, badge_bg);
+                                                painter.rect_filled(badge_rect, RADIUS_SM, badge_bg);
                                                 painter.rect_stroke(
                                                     badge_rect,
-                                                    3.0,
-                                                    Stroke::new(1.0_f32, Color32::WHITE),
+                                                    RADIUS_SM,
+                                                    Stroke::new(1.0_f32, palette.border_strong),
                                                     StrokeKind::Outside,
                                                 );
                                                 if is_selected {
-                                                    painter.text(
+                                                    icons::paint_icon(
+                                                        &painter,
                                                         badge_rect.center(),
-                                                        egui::Align2::CENTER_CENTER,
-                                                        "✓",
-                                                        FontId::proportional(11.0),
-                                                        Color32::WHITE,
+                                                        11.0,
+                                                        palette.text_on_accent,
+                                                        Icon::Check,
                                                     );
                                                 }
                                             }
@@ -754,10 +871,10 @@ impl RustNotesApp {
                                             } else {
                                                 palette.border_subtle
                                             };
-                                            let border_w = if is_active || is_thumb_selected { 2.5_f32 } else { 1.0_f32 };
+                                            let border_w = if is_active || is_thumb_selected { 2.0_f32 } else { 1.0_f32 };
                                             painter.rect_stroke(
                                                 rect,
-                                                3.0,
+                                                RADIUS_SM,
                                                 Stroke::new(border_w, border_color),
                                                 StrokeKind::Outside,
                                             );
@@ -782,65 +899,156 @@ impl RustNotesApp {
                                             }
 
                                             resp.context_menu(|ui| {
-                                                if ui.button(lang.tr("📄 Duplikasi Halaman", "📄 Duplicate Page")).clicked() {
+                                                ui.set_min_width(196.0);
+                                                ui.spacing_mut().item_spacing.y = SPACE_XS;
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::Copy,
+                                                    lang.tr("Duplikasi Halaman", "Duplicate Page"),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_duplicate = Some(p_i);
                                                     ui.close_menu();
                                                 }
-                                                if page_count > 1 && ui.button(lang.tr("🗑 Hapus Halaman", "🗑 Delete Page")).clicked()
+                                                if page_count > 1
+                                                    && icons::icon_text_button(
+                                                        ui,
+                                                        &palette,
+                                                        Icon::Trash,
+                                                        lang.tr("Hapus Halaman", "Delete Page"),
+                                                        false,
+                                                        188.0,
+                                                    )
+                                                    .clicked()
                                                 {
                                                     action_delete = Some(p_i);
                                                     ui.close_menu();
                                                 }
                                                 ui.separator();
-                                                if ui.button(lang.tr("↻ Putar 90° CW", "↻ Rotate 90° CW")).clicked() {
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::RotateCw,
+                                                    lang.tr("Putar 90° CW", "Rotate 90° CW"),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_rotate_cw = Some(p_i);
                                                     ui.close_menu();
                                                 }
-                                                if ui.button(lang.tr("↺ Putar 90° CCW", "↺ Rotate 90° CCW")).clicked() {
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::RotateCcw,
+                                                    lang.tr("Putar 90° CCW", "Rotate 90° CCW"),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_rotate_ccw = Some(p_i);
                                                     ui.close_menu();
                                                 }
-                                                if ui.button(lang.tr("⟲ Putar 180°", "⟲ Rotate 180°")).clicked() {
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::Rotate180,
+                                                    lang.tr("Putar 180°", "Rotate 180°"),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_rotate_180 = Some(p_i);
                                                     ui.close_menu();
                                                 }
                                                 ui.separator();
-                                                if p_i > 0 && ui.button(lang.tr("⬆ Geser ke Atas", "⬆ Move Up")).clicked() {
+                                                if p_i > 0
+                                                    && icons::icon_text_button(
+                                                        ui,
+                                                        &palette,
+                                                        Icon::ArrowUp,
+                                                        lang.tr("Geser ke Atas", "Move Up"),
+                                                        false,
+                                                        188.0,
+                                                    )
+                                                    .clicked()
+                                                {
                                                     action_move_up = Some(p_i);
                                                     ui.close_menu();
                                                 }
                                                 if p_i + 1 < page_count
-                                                    && ui.button(lang.tr("⬇ Geser ke Bawah", "⬇ Move Down")).clicked()
+                                                    && icons::icon_text_button(
+                                                        ui,
+                                                        &palette,
+                                                        Icon::ChevronDown,
+                                                        lang.tr("Geser ke Bawah", "Move Down"),
+                                                        false,
+                                                        188.0,
+                                                    )
+                                                    .clicked()
                                                 {
                                                     action_move_down = Some(p_i);
                                                     ui.close_menu();
                                                 }
                                                 ui.separator();
-                                                if ui.button(lang.tr("➕ Sisipkan Sebelumnya", "➕ Insert Page Before")).clicked() {
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::FilePlus,
+                                                    lang.tr("Sisipkan Sebelumnya", "Insert Page Before"),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_insert_before = Some(p_i);
                                                     ui.close_menu();
                                                 }
-                                                if ui.button(lang.tr("➕ Sisipkan Sesudahnya", "➕ Insert Page After")).clicked() {
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::FilePlus,
+                                                    lang.tr("Sisipkan Sesudahnya", "Insert Page After"),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_insert_after = Some(p_i);
                                                     ui.close_menu();
                                                 }
                                                 ui.separator();
-                                                if ui.button(lang.tr("📐 Ubah Ukuran...", "📐 Change Size...")).clicked() {
+                                                if icons::icon_text_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::Sliders,
+                                                    lang.tr("Ubah Ukuran...", "Change Size..."),
+                                                    false,
+                                                    188.0,
+                                                )
+                                                .clicked()
+                                                {
                                                     action_change_size = Some(p_i);
                                                     ui.close_menu();
                                                 }
                                             });
 
                                             ui.label(
-                                                RichText::new(format!("{}", p_i + 1)).size(11.0).color(
-                                                    if is_active {
+                                                theme::ui_mono(format!("{}", p_i + 1), TYPE_META)
+                                                    .color(if is_active {
                                                         palette.accent_text
                                                     } else {
                                                         palette.text_muted
-                                                    },
-                                                ),
+                                                    }),
                                             );
-                                            ui.add_space(8.0);
+                                            ui.add_space(SPACE_SM);
                                         });
                                     }
 
@@ -852,8 +1060,9 @@ impl RustNotesApp {
                                         self.library.notebooks[nb_idx].move_page(from_i, to_i);
                                         self.navigate_to_page(nb_idx, to_i);
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message = Some(format!(
-                                            "📑 Halaman dipindahkan ke posisi {}.",
+                                        self.set_toast_info(format!(
+                                            "{} {}",
+                                            lang.tr("Halaman dipindahkan ke posisi", "Page moved to position"),
                                             to_i + 1
                                         ));
                                     }
@@ -868,8 +1077,12 @@ impl RustNotesApp {
                                             self.canvas_state.spatial_grid.rebuild(&p.objects);
                                         }
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message =
-                                            Some(format!("↻ Halaman {} diputar 90° CW.", idx + 1));
+                                        self.set_toast_info(format!(
+                                            "{} {} {}",
+                                            lang.tr("Halaman", "Page"),
+                                            idx + 1,
+                                            lang.tr("diputar 90° CW", "rotated 90° CW")
+                                        ));
                                     }
                                     if let Some(idx) = action_rotate_ccw {
                                         self.push_doc_undo(nb_idx);
@@ -879,8 +1092,12 @@ impl RustNotesApp {
                                             self.canvas_state.spatial_grid.rebuild(&p.objects);
                                         }
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message =
-                                            Some(format!("↺ Halaman {} diputar 90° CCW.", idx + 1));
+                                        self.set_toast_info(format!(
+                                            "{} {} {}",
+                                            lang.tr("Halaman", "Page"),
+                                            idx + 1,
+                                            lang.tr("diputar 90° CCW", "rotated 90° CCW")
+                                        ));
                                     }
                                     if let Some(idx) = action_rotate_180 {
                                         self.push_doc_undo(nb_idx);
@@ -890,8 +1107,12 @@ impl RustNotesApp {
                                             self.canvas_state.spatial_grid.rebuild(&p.objects);
                                         }
                                         self.mark_dirty(&notebook_id);
-                                        self.toast_message =
-                                            Some(format!("⟲ Halaman {} diputar 180°.", idx + 1));
+                                        self.set_toast_info(format!(
+                                            "{} {} {}",
+                                            lang.tr("Halaman", "Page"),
+                                            idx + 1,
+                                            lang.tr("diputar 180°", "rotated 180°")
+                                        ));
                                     }
                                     if let Some(idx) = action_select {
                                         self.navigate_to_page(nb_idx, idx);
@@ -955,10 +1176,14 @@ impl RustNotesApp {
                         }
                         SidebarTab::Bookmarks => {
                             ui.label(
-                                RichText::new(lang.tr("Halaman Berpenanda", "Bookmarked Pages"))
-                                    .strong()
-                                    .color(palette.text_primary),
+                                theme::ui_medium(
+                                    ctx,
+                                    lang.tr("Halaman Berpenanda", "Bookmarked Pages"),
+                                    TYPE_SECONDARY,
+                                )
+                                .color(palette.text_primary),
                             );
+                            ui.add_space(SPACE_XS);
                             ui.separator();
                             ScrollArea::vertical()
                                 .auto_shrink([false, false])
@@ -976,50 +1201,84 @@ impl RustNotesApp {
                                         ui.add_space(20.0);
                                         ui.label(
                                             RichText::new(lang.tr(
-                                                "Tidak ada bookmark.\nKlik ikon ☆ di bilah atas untuk menandai halaman.",
-                                                "No bookmarks yet.\nClick the ☆ icon in the top bar to bookmark a page.",
+                                                "Belum ada penanda halaman.\nKlik pita penanda di bilah atas untuk menandai halaman.",
+                                                "No bookmarks yet.\nClick the bookmark ribbon in the top bar to mark a page.",
                                             ))
-                                            .size(11.0)
+                                            .size(TYPE_META)
                                             .color(palette.text_muted),
                                         );
                                     } else {
                                         for (p_i, p) in bookmarked_list {
                                             let is_cur = p_i == self.current_page_index;
                                             ui.horizontal(|ui| {
-                                                let btn_text = format!(
-                                                    "🔖 {} {}",
-                                                    lang.tr("Hal.", "Page"),
-                                                    p_i + 1
+                                                ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                                let row_w = (ui.available_width() - 30.0).max(120.0);
+                                                let (row_rect, row_resp) = ui.allocate_exact_size(
+                                                    Vec2::new(row_w, ROW_COMPACT),
+                                                    Sense::click(),
                                                 );
-                                                let btn = Button::new(
-                                                    RichText::new(btn_text)
-                                                        .size(12.0)
-                                                        .color(if is_cur {
+                                                if ui.is_rect_visible(row_rect) {
+                                                    let fill = if is_cur {
+                                                        palette.accent_soft_bg
+                                                    } else if row_resp.hovered() {
+                                                        palette.bg_card_hover
+                                                    } else {
+                                                        Color32::TRANSPARENT
+                                                    };
+                                                    ui.painter().rect_filled(
+                                                        row_rect,
+                                                        RADIUS_MD,
+                                                        fill,
+                                                    );
+                                                    icons::paint_icon(
+                                                        ui.painter(),
+                                                        Pos2::new(
+                                                            row_rect.left() + 12.0,
+                                                            row_rect.center().y,
+                                                        ),
+                                                        13.0,
+                                                        palette.ribbon,
+                                                        Icon::BookmarkRibbonFilled,
+                                                    );
+                                                    ui.painter().text(
+                                                        Pos2::new(
+                                                            row_rect.left() + 28.0,
+                                                            row_rect.center().y,
+                                                        ),
+                                                        egui::Align2::LEFT_CENTER,
+                                                        format!(
+                                                            "{} {}",
+                                                            lang.tr("Halaman", "Page"),
+                                                            p_i + 1
+                                                        ),
+                                                        FontId::proportional(TYPE_SECONDARY),
+                                                        if is_cur {
                                                             palette.accent_text
                                                         } else {
                                                             palette.text_primary
-                                                        }),
-                                                )
-                                                .fill(if is_cur {
-                                                    palette.accent_soft_bg
-                                                } else {
-                                                    Color32::TRANSPARENT
-                                                });
-                                                if ui.add(btn).clicked() {
+                                                        },
+                                                    );
+                                                }
+                                                if row_resp.clicked() {
                                                     jump_idx = Some(p_i);
                                                 }
-                                                if ui
-                                                    .small_button("✕")
-                                                    .on_hover_text(lang.tr(
-                                                        "Hapus bookmark",
-                                                        "Remove bookmark",
-                                                    ))
-                                                    .clicked()
+                                                if icons::icon_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::Close,
+                                                    false,
+                                                    Vec2::splat(26.0),
+                                                    12.0,
+                                                )
+                                                .on_hover_text(lang.tr(
+                                                    "Hapus penanda",
+                                                    "Remove bookmark",
+                                                ))
+                                                .clicked()
                                                 {
                                                     unbookmark_idx = Some(p_i);
                                                 }
                                             });
-                                            // Optional mini summary if page has text
                                             let first_text = p.objects.iter().find_map(|o| {
                                                 if let crate::model::DrawObject::Text { text, .. } = o {
                                                     Some(text.as_str())
@@ -1032,14 +1291,14 @@ impl RustNotesApp {
                                                 }
                                             });
                                             if let Some(txt) = first_text {
-                                                let preview: String = txt.chars().take(22).collect();
+                                                let preview: String = txt.chars().take(24).collect();
                                                 ui.label(
                                                     RichText::new(format!("  \"{preview}…\""))
-                                                        .size(10.0)
+                                                        .size(TYPE_META)
                                                         .color(palette.text_muted),
                                                 );
                                             }
-                                            ui.add_space(4.0);
+                                            ui.add_space(SPACE_XS);
                                         }
                                     }
 
@@ -1054,13 +1313,26 @@ impl RustNotesApp {
                         }
                         SidebarTab::Outline => {
                             ui.horizontal(|ui| {
+                                ui.set_height(28.0);
                                 ui.label(
-                                    RichText::new(lang.tr("Daftar Isi", "Outline"))
-                                        .strong()
-                                        .color(palette.text_primary),
+                                    theme::ui_medium(
+                                        ctx,
+                                        lang.tr("Daftar Isi", "Outline"),
+                                        TYPE_SECONDARY,
+                                    )
+                                    .color(palette.text_primary),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.button(lang.tr("➕ Tambah", "➕ Add")).clicked() {
+                                    if icons::icon_text_button(
+                                        ui,
+                                        &palette,
+                                        Icon::Plus,
+                                        lang.tr("Tambah", "Add"),
+                                        false,
+                                        76.0,
+                                    )
+                                    .clicked()
+                                    {
                                         self.new_outline_title = format!(
                                             "{} {}",
                                             lang.tr("Halaman", "Page"),
@@ -1070,6 +1342,7 @@ impl RustNotesApp {
                                     }
                                 });
                             });
+                            ui.add_space(SPACE_XS);
                             ui.separator();
                             ScrollArea::vertical()
                                 .auto_shrink([false, false])
@@ -1082,51 +1355,85 @@ impl RustNotesApp {
                                         ui.add_space(20.0);
                                         ui.label(
                                             RichText::new(lang.tr(
-                                                "Belum ada daftar isi.\nKlik '➕ Tambah' untuk menandai bab/topik di halaman ini.",
-                                                "No outline entries yet.\nClick '➕ Add' to bookmark a section on this page.",
+                                                "Belum ada daftar isi.\nKlik Tambah untuk menandai topik di halaman ini.",
+                                                "No outline entries yet.\nClick Add to mark a section on this page.",
                                             ))
-                                            .size(11.0)
+                                            .size(TYPE_META)
                                             .color(palette.text_muted),
                                         );
                                     } else {
                                         for (idx, item) in outline.iter().enumerate() {
                                             let is_cur = item.page_index == self.current_page_index;
                                             ui.horizontal(|ui| {
-                                                let label_text = format!(
-                                                    "{} ({} {})",
-                                                    item.title,
-                                                    lang.tr("Hal.", "p."),
-                                                    item.page_index + 1
+                                                ui.spacing_mut().item_spacing.x = SPACE_XS;
+                                                let row_w = (ui.available_width() - 30.0).max(120.0);
+                                                let (row_rect, row_resp) = ui.allocate_exact_size(
+                                                    Vec2::new(row_w, ROW_COMPACT),
+                                                    Sense::click(),
                                                 );
-                                                let btn = Button::new(
-                                                    RichText::new(label_text)
-                                                        .size(12.0)
-                                                        .color(if is_cur {
+                                                if ui.is_rect_visible(row_rect) {
+                                                    let fill = if is_cur {
+                                                        palette.accent_soft_bg
+                                                    } else if row_resp.hovered() {
+                                                        palette.bg_card_hover
+                                                    } else {
+                                                        Color32::TRANSPARENT
+                                                    };
+                                                    ui.painter().rect_filled(
+                                                        row_rect,
+                                                        RADIUS_MD,
+                                                        fill,
+                                                    );
+                                                    ui.painter().text(
+                                                        Pos2::new(
+                                                            row_rect.left() + 8.0,
+                                                            row_rect.center().y,
+                                                        ),
+                                                        egui::Align2::LEFT_CENTER,
+                                                        &item.title,
+                                                        FontId::proportional(TYPE_SECONDARY),
+                                                        if is_cur {
                                                             palette.accent_text
                                                         } else {
                                                             palette.text_primary
-                                                        }),
-                                                )
-                                                .fill(if is_cur {
-                                                    palette.accent_soft_bg
-                                                } else {
-                                                    Color32::TRANSPARENT
-                                                });
-                                                if ui.add(btn).clicked() {
+                                                        },
+                                                    );
+                                                    ui.painter().text(
+                                                        Pos2::new(
+                                                            row_rect.right() - 8.0,
+                                                            row_rect.center().y,
+                                                        ),
+                                                        egui::Align2::RIGHT_CENTER,
+                                                        format!(
+                                                            "{} {}",
+                                                            lang.tr("Hal.", "p."),
+                                                            item.page_index + 1
+                                                        ),
+                                                        FontId::monospace(TYPE_META),
+                                                        palette.text_muted,
+                                                    );
+                                                }
+                                                if row_resp.clicked() {
                                                     jump_page = Some(item.page_index);
                                                 }
-                                                if ui
-                                                    .small_button("✕")
-                                                    .on_hover_text(lang.tr(
-                                                        "Hapus dari outline",
-                                                        "Remove from outline",
-                                                    ))
-                                                    .clicked()
+                                                if icons::icon_button(
+                                                    ui,
+                                                    &palette,
+                                                    Icon::Close,
+                                                    false,
+                                                    Vec2::splat(26.0),
+                                                    12.0,
+                                                )
+                                                .on_hover_text(lang.tr(
+                                                    "Hapus dari daftar isi",
+                                                    "Remove from outline",
+                                                ))
+                                                .clicked()
                                                 {
                                                     delete_outline_idx = Some(idx);
                                                 }
                                             });
-                                            ui.add_space(4.0);
+                                            ui.add_space(SPACE_XS);
                                         }
                                     }
 

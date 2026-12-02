@@ -1,10 +1,14 @@
+use super::icons::{self, Icon};
 use super::state::RustNotesApp;
-use super::theme::{UiPalette, resolve_theme_mode};
+use super::theme::{
+    self, RADIUS_LG, RADIUS_MD, RADIUS_SM, ROW_COMPACT, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_META,
+    TYPE_SECONDARY, UiPalette,
+};
 use super::types::{ViewMode, get_windows_clipboard_sequence, is_v_key_physically_pressed};
 use crate::canvas::{ActiveTool, render_page_canvas, render_zoom_window_canvas};
-use crate::model::{ShapeKind, ShortcutAction, ThemeMode};
+use crate::model::{ShapeKind, ShortcutAction};
 use eframe::egui::{
-    self, Align, Button, Color32, Layout, Pos2, Rect, RichText, ScrollArea, Stroke, Vec2,
+    self, Align, Button, Color32, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Vec2,
 };
 use std::time::Instant;
 
@@ -45,7 +49,9 @@ impl RustNotesApp {
             if self.try_paste_clipboard_image(nb_idx, target_page_idx, Some(target_pos)) {
                 self.mark_dirty(&notebook_id);
             } else {
-                self.toast_message = Some("⚠️ Tidak ada gambar di clipboard.".to_string());
+                self.set_toast_warning(
+                    lang.tr("Tidak ada gambar di clipboard", "No image in clipboard"),
+                );
             }
         }
 
@@ -159,28 +165,19 @@ impl RustNotesApp {
                 crate::app::is_action_triggered(ShortcutAction::Save, &self.settings.shortcuts, i)
             }) {
                 if self.is_read_only {
-                    self.toast_message = Some(
-                        lang.tr(
-                            "⚠ Mode Baca-Saja: tidak dapat menyimpan perubahan.",
-                            "⚠ Read-Only Mode: cannot save changes.",
-                        )
-                        .to_string(),
-                    );
+                    self.set_toast_warning(lang.tr(
+                        "Mode baca-saja: tidak dapat menyimpan perubahan",
+                        "Read-only mode: cannot save changes",
+                    ));
                 } else {
                     let nb_id = notebook_id.clone();
                     if self.force_save_notebook(&nb_id) {
-                        self.toast_message = Some(
-                            lang.tr("💾 Dokumen berhasil disimpan.", "💾 Document saved.")
-                                .to_string(),
-                        );
+                        self.set_toast_success(lang.tr("Dokumen disimpan", "Document saved"));
                     } else {
-                        self.toast_message = Some(
-                            lang.tr(
-                                "⚠ Gagal menyimpan dokumen. Periksa izin/ruang disk.",
-                                "⚠ Failed to save document. Check disk space or permissions.",
-                            )
-                            .to_string(),
-                        );
+                        self.set_toast_error(lang.tr(
+                            "Gagal menyimpan dokumen. Periksa izin atau ruang disk",
+                            "Failed to save document. Check disk space or permissions",
+                        ));
                     }
                 }
             }
@@ -195,10 +192,7 @@ impl RustNotesApp {
             }) {
                 self.apply_zoom_anchored(nb_idx, 1.0, None);
                 self.canvas_pan_offset = Vec2::ZERO;
-                self.toast_message = Some(
-                    lang.tr("🔍 Zoom di-reset ke 100%.", "🔍 Zoom reset to 100%.")
-                        .to_string(),
-                );
+                self.set_toast_info(lang.tr("Zoom diatur ulang ke 100%", "Zoom reset to 100%"));
             }
 
             // Keyboard canvas zoom (Ctrl++ / Ctrl+= / Ctrl+-) terbatas pada rentang MIN_ZOOM..=MAX_ZOOM
@@ -302,9 +296,10 @@ impl RustNotesApp {
                     self.canvas_state.object_clipboard = copied;
                     self.canvas_state.app_clipboard_timestamp = Some(Instant::now());
                     self.app_clipboard_win_seq = get_windows_clipboard_sequence();
-                    self.toast_message = Some(format!(
-                        "📋 {} objek disalin.",
-                        self.canvas_state.object_clipboard.len()
+                    self.set_toast_info(format!(
+                        "{} {}",
+                        self.canvas_state.object_clipboard.len(),
+                        lang.tr("objek disalin", "objects copied"),
                     ));
                 }
             }
@@ -319,9 +314,10 @@ impl RustNotesApp {
                 self.canvas_state.cut_selected(p);
                 self.app_clipboard_win_seq = get_windows_clipboard_sequence();
                 self.mark_dirty(&notebook_id);
-                self.toast_message = Some(format!(
-                    "✂ {} objek dipotong.",
-                    self.canvas_state.object_clipboard.len()
+                self.set_toast_info(format!(
+                    "{} {}",
+                    self.canvas_state.object_clipboard.len(),
+                    lang.tr("objek dipotong", "objects cut"),
                 ));
             }
 
@@ -333,7 +329,7 @@ impl RustNotesApp {
             {
                 self.canvas_state.duplicate_selected(p);
                 self.mark_dirty(&notebook_id);
-                self.toast_message = Some("📄 Objek digandakan.".to_string());
+                self.set_toast_info(lang.tr("Objek digandakan", "Objects duplicated"));
             }
 
             // Ctrl+V: Paste system clipboard image or paste object clipboard
@@ -380,7 +376,7 @@ impl RustNotesApp {
                     self.canvas_state.paste_clipboard(p, paste_pos);
                     self.current_page_index = target_page_idx;
                     self.mark_dirty(&notebook_id);
-                    self.toast_message = Some("📋 Objek berhasil ditempel.".to_string());
+                    self.set_toast_success(lang.tr("Objek ditempel", "Objects pasted"));
                     pasted = true;
                 } else {
                     // Coba tempel gambar dari clipboard sistem Windows (arboard / CF_HDROP Explorer)
@@ -394,14 +390,16 @@ impl RustNotesApp {
                         self.canvas_state.paste_clipboard(p, paste_pos);
                         self.current_page_index = target_page_idx;
                         self.mark_dirty(&notebook_id);
-                        self.toast_message = Some("📋 Objek berhasil ditempel.".to_string());
+                        self.set_toast_success(lang.tr("Objek ditempel", "Objects pasted"));
                         pasted = true;
                     }
                 }
 
                 if !pasted {
-                    self.toast_message =
-                        Some("⚠️ Tidak ada gambar atau objek untuk ditempel.".to_string());
+                    self.set_toast_warning(lang.tr(
+                        "Tidak ada gambar atau objek untuk ditempel",
+                        "No image or object to paste",
+                    ));
                 }
             }
 
@@ -420,7 +418,7 @@ impl RustNotesApp {
             {
                 self.canvas_state.delete_selected(p);
                 self.mark_dirty(&notebook_id);
-                self.toast_message = Some("🗑 Objek dihapus.".to_string());
+                self.set_toast_info(lang.tr("Objek dihapus", "Objects deleted"));
             }
 
             // Lock / Unlock selected shape(s) & connector(s)
@@ -438,11 +436,11 @@ impl RustNotesApp {
                 let is_locked = self.canvas_state.is_selected_locked(p);
                 if ok {
                     self.mark_dirty(&notebook_id);
-                    self.toast_message = Some(if is_locked {
-                        "🔒 Objek dikunci (Locked).".to_string()
+                    if is_locked {
+                        self.set_toast_info(lang.tr("Objek dikunci", "Object locked"));
                     } else {
-                        "🔓 Objek dibuka kuncinya (Unlocked).".to_string()
-                    });
+                        self.set_toast_info(lang.tr("Kunci objek dibuka", "Object unlocked"));
+                    }
                 }
             }
 
@@ -459,11 +457,16 @@ impl RustNotesApp {
                 if !active {
                     self.canvas_state.active_alignment_guides.clear();
                 }
-                self.toast_message = Some(if active {
-                    "🧲 Smart Alignment Guides: AKTIF".to_string()
+                if active {
+                    self.set_toast_info(
+                        lang.tr("Pemandu magnetik aktif", "Smart alignment guides enabled"),
+                    );
                 } else {
-                    "🧲 Smart Alignment Guides: NONAKTIF".to_string()
-                });
+                    self.set_toast_info(lang.tr(
+                        "Pemandu magnetik nonaktif",
+                        "Smart alignment guides disabled",
+                    ));
+                }
             }
 
             // Undo
@@ -670,23 +673,40 @@ impl RustNotesApp {
 
         // Sidebar Panel (Pages / Bookmarks / Outline)
         self.render_editor_sidebar(ctx, nb_idx);
-        // Fase 8.3: Floating / Bottom Zoom Window Panel for detailed writing with auto-advance
+        // Floating / Bottom Zoom Window Panel for detailed writing with auto-advance
         if self.canvas_state.show_zoom_window {
             let scale = self.settings.zoom_window_scale.clamp(1.5, 4.0);
-            let panel_height = self.canvas_state.zoom_target_rect.height() * scale + 48.0;
+            let panel_height = self.canvas_state.zoom_target_rect.height() * scale + 52.0;
             egui::TopBottomPanel::bottom("zoom_window_panel")
                 .exact_height(panel_height)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(palette.bg_card)
+                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8)),
+                )
                 .show(ctx, |ui| {
-                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.add_space(12.0);
+                        ui.set_height(ROW_COMPACT);
+                        ui.spacing_mut().item_spacing.x = SPACE_XS;
+                        let (ic_rect, _) =
+                            ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
+                        icons::paint_icon(
+                            ui.painter(),
+                            ic_rect.center(),
+                            14.0,
+                            palette.accent_text,
+                            Icon::ZoomIn,
+                        );
                         ui.label(
-                            RichText::new(lang.tr(
-                                "🔍 Zoom Window (Otomatis Geser)",
-                                "🔍 Zoom Window (Auto-Advance)",
-                            ))
-                            .strong()
-                            .size(12.0)
+                            theme::ui_medium(
+                                ctx,
+                                lang.tr(
+                                    "Jendela Pembesar (Geser Otomatis)",
+                                    "Zoom Window (Auto-Advance)",
+                                ),
+                                TYPE_SECONDARY,
+                            )
                             .color(palette.text_primary),
                         );
                         ui.separator();
@@ -695,10 +715,16 @@ impl RustNotesApp {
                             let p = &self.library.notebooks[nb_idx].pages[cur_idx];
                             (p.width, p.height)
                         };
-                        if ui
-                            .small_button("◀")
-                            .on_hover_text(lang.tr("Geser Kiri", "Pan Left"))
-                            .clicked()
+                        if icons::icon_button(
+                            ui,
+                            &palette,
+                            Icon::ChevronLeft,
+                            false,
+                            Vec2::splat(26.0),
+                            13.0,
+                        )
+                        .on_hover_text(lang.tr("Geser kiri", "Pan left"))
+                        .clicked()
                         {
                             let w = self.canvas_state.zoom_target_rect.width();
                             let h = self.canvas_state.zoom_target_rect.height();
@@ -707,17 +733,29 @@ impl RustNotesApp {
                             self.canvas_state.zoom_target_rect =
                                 Rect::from_min_size(min, Vec2::new(w, h));
                         }
-                        if ui
-                            .small_button("▶")
-                            .on_hover_text(lang.tr("Geser Kanan", "Pan Right"))
-                            .clicked()
+                        if icons::icon_button(
+                            ui,
+                            &palette,
+                            Icon::ChevronRight,
+                            false,
+                            Vec2::splat(26.0),
+                            13.0,
+                        )
+                        .on_hover_text(lang.tr("Geser kanan", "Pan right"))
+                        .clicked()
                         {
                             self.canvas_state.advance_zoom_target(pw, ph);
                         }
-                        if ui
-                            .small_button("▲")
-                            .on_hover_text(lang.tr("Geser Atas", "Pan Up"))
-                            .clicked()
+                        if icons::icon_button(
+                            ui,
+                            &palette,
+                            Icon::ChevronUp,
+                            false,
+                            Vec2::splat(26.0),
+                            13.0,
+                        )
+                        .on_hover_text(lang.tr("Geser atas", "Pan up"))
+                        .clicked()
                         {
                             let w = self.canvas_state.zoom_target_rect.width();
                             let h = self.canvas_state.zoom_target_rect.height();
@@ -726,10 +764,16 @@ impl RustNotesApp {
                             self.canvas_state.zoom_target_rect =
                                 Rect::from_min_size(min, Vec2::new(w, h));
                         }
-                        if ui
-                            .small_button("▼")
-                            .on_hover_text(lang.tr("Geser Bawah", "Pan Down"))
-                            .clicked()
+                        if icons::icon_button(
+                            ui,
+                            &palette,
+                            Icon::ChevronDown,
+                            false,
+                            Vec2::splat(26.0),
+                            13.0,
+                        )
+                        .on_hover_text(lang.tr("Geser bawah", "Pan down"))
+                        .clicked()
                         {
                             let w = self.canvas_state.zoom_target_rect.width();
                             let h = self.canvas_state.zoom_target_rect.height();
@@ -738,36 +782,74 @@ impl RustNotesApp {
                             self.canvas_state.zoom_target_rect =
                                 Rect::from_min_size(min, Vec2::new(w, h));
                         }
-                        if ui
-                            .small_button(lang.tr("⏎ Baris Baru", "⏎ New Line"))
-                            .on_hover_text(lang.tr(
-                                "Pindah ke awal baris berikutnya",
-                                "Move to start of next line",
-                            ))
-                            .clicked()
+                        if icons::icon_text_button(
+                            ui,
+                            &palette,
+                            Icon::CornerDownLeft,
+                            lang.tr("Baris Baru", "New Line"),
+                            false,
+                            96.0,
+                        )
+                        .on_hover_text(lang.tr(
+                            "Pindah ke awal baris berikutnya",
+                            "Move to start of next line",
+                        ))
+                        .clicked()
                         {
                             self.canvas_state.newline_zoom_target(pw, ph);
                         }
                         ui.separator();
                         ui.label(
-                            RichText::new(lang.tr("Skala:", "Scale:"))
-                                .size(11.0)
+                            RichText::new(lang.tr("Skala", "Scale"))
+                                .size(TYPE_META)
                                 .color(palette.text_muted),
                         );
                         for &s in &[2.0_f32, 2.5_f32, 3.0_f32] {
                             let is_sel = (self.settings.zoom_window_scale - s).abs() < 0.1;
-                            if ui.selectable_label(is_sel, format!("{s:.1}x")).clicked() {
+                            let scale_btn = Button::new(
+                                theme::ui_mono(format!("{s:.1}x"), TYPE_META).color(if is_sel {
+                                    palette.accent_text
+                                } else {
+                                    palette.btn_neutral_text
+                                }),
+                            )
+                            .fill(if is_sel {
+                                palette.accent_soft_bg
+                            } else {
+                                palette.btn_neutral_bg
+                            })
+                            .stroke(Stroke::new(
+                                1.0_f32,
+                                if is_sel {
+                                    palette.border_accent
+                                } else {
+                                    palette.border_subtle
+                                },
+                            ))
+                            .corner_radius(RADIUS_SM)
+                            .min_size(Vec2::new(42.0, 26.0));
+                            if ui.add(scale_btn).clicked() {
                                 self.settings.zoom_window_scale = s;
                                 self.persist_settings();
                             }
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(12.0);
-                            if ui.small_button(lang.tr("✕ Tutup", "✕ Close")).clicked() {
+                            if icons::icon_button(
+                                ui,
+                                &palette,
+                                Icon::Close,
+                                false,
+                                Vec2::splat(26.0),
+                                13.0,
+                            )
+                            .on_hover_text(lang.tr("Tutup jendela pembesar", "Close zoom window"))
+                            .clicked()
+                            {
                                 self.canvas_state.show_zoom_window = false;
                             }
                         });
                     });
+                    ui.add_space(SPACE_XS);
                     ui.separator();
                     ui.vertical_centered(|ui| {
                         let cur_idx = self.current_page_index;
@@ -779,488 +861,575 @@ impl RustNotesApp {
                 });
         }
 
-        // Drawing Canvas Central View (Desk Background mengikuti tema Dark / Light / System OS Windows)
+        // Drawing Canvas Central View (Desk Backdrop mengikuti tema Dark / Light)
         let mut canvas_top_rect = Rect::NOTHING;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            canvas_top_rect = ui.max_rect();
-            self.last_canvas_viewport_rect = canvas_top_rect;
-            let desk_bg = match resolve_theme_mode(ctx, self.settings.theme_mode) {
-                ThemeMode::Dark | ThemeMode::System => Color32::from_rgb(29, 28, 26), // #1d1c1a
-                ThemeMode::Light => Color32::from_rgb(224, 221, 215),                 // #e0ddd7
-            };
-            ui.painter().rect_filled(ui.max_rect(), 0.0, desk_bg);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(palette.bg_canvas_desk))
+            .show(ctx, |ui| {
+                canvas_top_rect = ui.max_rect();
+                self.last_canvas_viewport_rect = canvas_top_rect;
+                ui.painter()
+                    .rect_filled(ui.max_rect(), 0.0, palette.bg_canvas_desk);
 
-            match self.view_mode {
-                ViewMode::SinglePage => {
-                    // Dalam SinglePage mode, halaman tunggal berdiri sendiri (tidak nyambung/scroll ke halaman lain).
-                    // Pergeseran kamera (Arrow keys, Hand tool, atau zoom ke arah mouse) diatur melalui `self.canvas_pan_offset`.
-                    let _ = self.pending_scroll_offset.take();
-                    let cur_idx = self
-                        .current_page_index
-                        .min(self.library.notebooks[nb_idx].pages.len().saturating_sub(1));
-                    self.current_page_index = cur_idx;
-                    let prev_obj_count =
-                        self.library.notebooks[nb_idx].pages[cur_idx].objects.len();
-                    let (pw, ph) = {
-                        let p = &self.library.notebooks[nb_idx].pages[cur_idx];
-                        (p.width, p.height)
-                    };
-                    let desired_size =
-                        Vec2::new(pw * self.canvas_state.zoom, ph * self.canvas_state.zoom);
-                    let default_left = canvas_top_rect.center().x - desired_size.x * 0.5;
-                    let default_top = canvas_top_rect.top() + 24.0;
+                match self.view_mode {
+                    ViewMode::SinglePage => {
+                        let _ = self.pending_scroll_offset.take();
+                        let cur_idx = self
+                            .current_page_index
+                            .min(self.library.notebooks[nb_idx].pages.len().saturating_sub(1));
+                        self.current_page_index = cur_idx;
+                        let prev_obj_count =
+                            self.library.notebooks[nb_idx].pages[cur_idx].objects.len();
+                        let (pw, ph) = {
+                            let p = &self.library.notebooks[nb_idx].pages[cur_idx];
+                            (p.width, p.height)
+                        };
+                        let desired_size =
+                            Vec2::new(pw * self.canvas_state.zoom, ph * self.canvas_state.zoom);
+                        let default_left = canvas_top_rect.center().x - desired_size.x * 0.5;
+                        let default_top = canvas_top_rect.top() + 24.0;
 
-                    // Batasi pan agar kertas tidak pernah hilang seluruhnya keluar layar
-                    let min_pan_x = (canvas_top_rect.left() + 80.0 - desired_size.x) - default_left;
-                    let max_pan_x = (canvas_top_rect.right() - 80.0) - default_left;
-                    if min_pan_x <= max_pan_x {
-                        self.canvas_pan_offset.x =
-                            self.canvas_pan_offset.x.clamp(min_pan_x, max_pan_x);
-                    }
-                    let min_pan_y = (canvas_top_rect.top() + 80.0 - desired_size.y) - default_top;
-                    let max_pan_y = (canvas_top_rect.bottom() - 80.0) - default_top;
-                    if min_pan_y <= max_pan_y {
-                        self.canvas_pan_offset.y =
-                            self.canvas_pan_offset.y.clamp(min_pan_y, max_pan_y);
-                    }
+                        let min_pan_x =
+                            (canvas_top_rect.left() + 80.0 - desired_size.x) - default_left;
+                        let max_pan_x = (canvas_top_rect.right() - 80.0) - default_left;
+                        if min_pan_x <= max_pan_x {
+                            self.canvas_pan_offset.x =
+                                self.canvas_pan_offset.x.clamp(min_pan_x, max_pan_x);
+                        }
+                        let min_pan_y =
+                            (canvas_top_rect.top() + 80.0 - desired_size.y) - default_top;
+                        let max_pan_y = (canvas_top_rect.bottom() - 80.0) - default_top;
+                        if min_pan_y <= max_pan_y {
+                            self.canvas_pan_offset.y =
+                                self.canvas_pan_offset.y.clamp(min_pan_y, max_pan_y);
+                        }
 
-                    let page_rect = Rect::from_min_size(
-                        Pos2::new(
-                            default_left + self.canvas_pan_offset.x,
-                            default_top + self.canvas_pan_offset.y,
-                        ),
-                        desired_size,
-                    );
-                    let page = &mut self.library.notebooks[nb_idx].pages[cur_idx];
-                    let mut page_ui = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(page_rect)
-                            .layout(Layout::top_down(Align::Min)),
-                    );
-                    page_ui.set_clip_rect(canvas_top_rect);
-                    page_ui.push_id(cur_idx, |ui| {
-                        render_page_canvas(ui, page, &mut self.canvas_state);
-                    });
-                    if self.library.notebooks[nb_idx].pages[cur_idx].objects.len() != prev_obj_count
-                    {
-                        self.mark_dirty(&notebook_id);
-                    }
-                }
-                ViewMode::ContinuousVertical => {
-                    let mut scroll_area = ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .scroll_bar_visibility(
-                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        let page_rect = Rect::from_min_size(
+                            Pos2::new(
+                                default_left + self.canvas_pan_offset.x,
+                                default_top + self.canvas_pan_offset.y,
+                            ),
+                            desired_size,
                         );
-                    let just_jumped = if let Some(off) = self.pending_scroll_offset.take() {
-                        scroll_area = scroll_area.vertical_scroll_offset(off.y);
-                        self.canvas_scroll_offset = off;
-                        true
-                    } else {
-                        false
-                    };
-                    let scroll_out = scroll_area.show(ui, |ui| {
-                        ui.set_min_width(canvas_top_rect.width());
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(24.0);
-                            let pages_count = self.library.notebooks[nb_idx].pages.len();
-                            let mut clicked_page_idx: Option<usize> = None;
-                            let mut most_visible_page_idx =
-                                self.current_page_index.min(pages_count.saturating_sub(1));
-                            let mut max_visible_h = 0.0f32;
-
-                            for p_i in 0..pages_count {
-                                let prev_obj_count =
-                                    self.library.notebooks[nb_idx].pages[p_i].objects.len();
-                                let (pw, ph, paper_col) = {
-                                    let p = &self.library.notebooks[nb_idx].pages[p_i];
-                                    (p.width, p.height, p.paper_color.to_color32())
-                                };
-                                let desired_size = Vec2::new(
-                                    pw * self.canvas_state.zoom,
-                                    ph * self.canvas_state.zoom,
-                                );
-                                let default_left =
-                                    canvas_top_rect.center().x - desired_size.x * 0.5;
-                                let min_pan_x =
-                                    (canvas_top_rect.left() + 80.0 - desired_size.x) - default_left;
-                                let max_pan_x = (canvas_top_rect.right() - 80.0) - default_left;
-                                if min_pan_x <= max_pan_x {
-                                    self.canvas_pan_offset.x =
-                                        self.canvas_pan_offset.x.clamp(min_pan_x, max_pan_x);
-                                }
-                                let row_top_y = ui.cursor().top();
-                                let next_page_rect = Rect::from_min_size(
-                                    Pos2::new(default_left + self.canvas_pan_offset.x, row_top_y),
-                                    desired_size,
-                                );
-
-                                // Hitung porsi tinggi halaman yang terlihat di dalam viewport layar
-                                let visible_rect = canvas_top_rect.intersect(next_page_rect);
-                                let visible_h = if visible_rect.is_positive() {
-                                    visible_rect.height()
-                                } else {
-                                    0.0
-                                };
-                                if visible_h > max_visible_h {
-                                    max_visible_h = visible_h;
-                                    most_visible_page_idx = p_i;
-                                }
-
-                                // Virtualization: render hanya halaman yang terlihat di layar
-                                if canvas_top_rect.intersects(next_page_rect) {
-                                    let page = &mut self.library.notebooks[nb_idx].pages[p_i];
-                                    let mut page_ui = ui.new_child(
-                                        egui::UiBuilder::new()
-                                            .max_rect(next_page_rect)
-                                            .layout(Layout::top_down(Align::Min)),
-                                    );
-                                    page_ui.set_clip_rect(canvas_top_rect);
-                                    let page_resp = page_ui
-                                        .push_id(p_i, |ui| {
-                                            render_page_canvas(ui, page, &mut self.canvas_state)
-                                        })
-                                        .inner;
-
-                                    if page_resp.clicked()
-                                        || page_resp.secondary_clicked()
-                                        || page_resp.drag_started()
-                                    {
-                                        clicked_page_idx = Some(p_i);
-                                    }
-
-                                    if self.library.notebooks[nb_idx].pages[p_i].objects.len()
-                                        != prev_obj_count
-                                    {
-                                        self.mark_dirty(&notebook_id);
-                                    }
-                                } else {
-                                    ui.painter().rect_filled(next_page_rect, 4.0, paper_col);
-                                }
-                                ui.add_space(desired_size.y + 24.0 * self.canvas_state.zoom);
-                            }
-
-                            // Jika ada interaksi klik/context menu dari render_page_canvas
-                            if let Some(interacted_id) = &self.canvas_state.last_interacted_page_id
-                                && let Some(idx) = self.library.notebooks[nb_idx]
-                                    .pages
-                                    .iter()
-                                    .position(|p| &p.id == interacted_id)
-                            {
-                                clicked_page_idx = Some(idx);
-                            }
-
-                            // Sinkronkan nomor halaman aktif: prioritas klik user, lalu halaman paling terlihat
-                            let best_idx = clicked_page_idx.unwrap_or(most_visible_page_idx);
-                            if !just_jumped && best_idx < pages_count {
-                                self.current_page_index = best_idx;
-                            }
-
-                            // Ruang bawah ekstra agar halaman terakhir tetap bisa di-scroll ke posisi baca atas
-                            ui.add_space((canvas_top_rect.height() * 0.65).max(160.0));
+                        if !palette.is_dark {
+                            ui.painter().rect_filled(
+                                page_rect.translate(Vec2::new(0.0, 2.0)).expand(2.0),
+                                4.0,
+                                Color32::from_rgba_unmultiplied(30, 32, 38, 18),
+                            );
+                        }
+                        let page = &mut self.library.notebooks[nb_idx].pages[cur_idx];
+                        let mut page_ui = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(page_rect)
+                                .layout(Layout::top_down(Align::Min)),
+                        );
+                        page_ui.set_clip_rect(canvas_top_rect);
+                        page_ui.push_id(cur_idx, |ui| {
+                            render_page_canvas(ui, page, &mut self.canvas_state);
                         });
-                    });
-                    if !just_jumped {
-                        self.canvas_scroll_offset = scroll_out.state.offset;
+                        if self.library.notebooks[nb_idx].pages[cur_idx].objects.len()
+                            != prev_obj_count
+                        {
+                            self.mark_dirty(&notebook_id);
+                        }
+                    }
+                    ViewMode::ContinuousVertical => {
+                        let mut scroll_area = ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                            );
+                        let just_jumped = if let Some(off) = self.pending_scroll_offset.take() {
+                            scroll_area = scroll_area.vertical_scroll_offset(off.y);
+                            self.canvas_scroll_offset = off;
+                            true
+                        } else {
+                            false
+                        };
+                        let scroll_out = scroll_area.show(ui, |ui| {
+                            ui.set_min_width(canvas_top_rect.width());
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(24.0);
+                                let pages_count = self.library.notebooks[nb_idx].pages.len();
+                                let mut clicked_page_idx: Option<usize> = None;
+                                let mut most_visible_page_idx =
+                                    self.current_page_index.min(pages_count.saturating_sub(1));
+                                let mut max_visible_h = 0.0f32;
+
+                                for p_i in 0..pages_count {
+                                    let prev_obj_count =
+                                        self.library.notebooks[nb_idx].pages[p_i].objects.len();
+                                    let (pw, ph, paper_col) = {
+                                        let p = &self.library.notebooks[nb_idx].pages[p_i];
+                                        (p.width, p.height, p.paper_color.to_color32())
+                                    };
+                                    let desired_size = Vec2::new(
+                                        pw * self.canvas_state.zoom,
+                                        ph * self.canvas_state.zoom,
+                                    );
+                                    let default_left =
+                                        canvas_top_rect.center().x - desired_size.x * 0.5;
+                                    let min_pan_x = (canvas_top_rect.left() + 80.0
+                                        - desired_size.x)
+                                        - default_left;
+                                    let max_pan_x = (canvas_top_rect.right() - 80.0) - default_left;
+                                    if min_pan_x <= max_pan_x {
+                                        self.canvas_pan_offset.x =
+                                            self.canvas_pan_offset.x.clamp(min_pan_x, max_pan_x);
+                                    }
+                                    let row_top_y = ui.cursor().top();
+                                    let next_page_rect = Rect::from_min_size(
+                                        Pos2::new(
+                                            default_left + self.canvas_pan_offset.x,
+                                            row_top_y,
+                                        ),
+                                        desired_size,
+                                    );
+
+                                    let visible_rect = canvas_top_rect.intersect(next_page_rect);
+                                    let visible_h = if visible_rect.is_positive() {
+                                        visible_rect.height()
+                                    } else {
+                                        0.0
+                                    };
+                                    if visible_h > max_visible_h {
+                                        max_visible_h = visible_h;
+                                        most_visible_page_idx = p_i;
+                                    }
+
+                                    if canvas_top_rect.intersects(next_page_rect) {
+                                        if !palette.is_dark {
+                                            ui.painter().rect_filled(
+                                                next_page_rect
+                                                    .translate(Vec2::new(0.0, 2.0))
+                                                    .expand(2.0),
+                                                4.0,
+                                                Color32::from_rgba_unmultiplied(30, 32, 38, 18),
+                                            );
+                                        }
+                                        let page = &mut self.library.notebooks[nb_idx].pages[p_i];
+                                        let mut page_ui = ui.new_child(
+                                            egui::UiBuilder::new()
+                                                .max_rect(next_page_rect)
+                                                .layout(Layout::top_down(Align::Min)),
+                                        );
+                                        page_ui.set_clip_rect(canvas_top_rect);
+                                        let page_resp = page_ui
+                                            .push_id(p_i, |ui| {
+                                                render_page_canvas(ui, page, &mut self.canvas_state)
+                                            })
+                                            .inner;
+
+                                        if page_resp.clicked()
+                                            || page_resp.secondary_clicked()
+                                            || page_resp.drag_started()
+                                        {
+                                            clicked_page_idx = Some(p_i);
+                                        }
+
+                                        if self.library.notebooks[nb_idx].pages[p_i].objects.len()
+                                            != prev_obj_count
+                                        {
+                                            self.mark_dirty(&notebook_id);
+                                        }
+                                    } else {
+                                        ui.painter().rect_filled(next_page_rect, 4.0, paper_col);
+                                    }
+                                    ui.add_space(desired_size.y + 24.0 * self.canvas_state.zoom);
+                                }
+
+                                if let Some(interacted_id) =
+                                    &self.canvas_state.last_interacted_page_id
+                                    && let Some(idx) = self.library.notebooks[nb_idx]
+                                        .pages
+                                        .iter()
+                                        .position(|p| &p.id == interacted_id)
+                                {
+                                    clicked_page_idx = Some(idx);
+                                }
+
+                                let best_idx = clicked_page_idx.unwrap_or(most_visible_page_idx);
+                                if !just_jumped && best_idx < pages_count {
+                                    self.current_page_index = best_idx;
+                                }
+
+                                ui.add_space((canvas_top_rect.height() * 0.65).max(160.0));
+                            });
+                        });
+                        if !just_jumped {
+                            self.canvas_scroll_offset = scroll_out.state.offset;
+                        }
                     }
                 }
-            }
-        });
+            });
 
-        // Authentic GoodNotes Floating Top-Left Capsule Over Canvas & Flexible 4-Sided Floating Quick Tool Bar
+        // Floating Top-Left Undo/Page Capsules & Flexible 4-Sided Floating Quick Tool Bar
         if canvas_top_rect.is_positive() {
             self.render_floating_tool_bar(ctx, nb_idx, canvas_top_rect);
 
-            let pill_pos = canvas_top_rect.left_top() + Vec2::new(12.0, 10.0);
+            let pill_frame = || {
+                egui::Frame::NONE
+                    .fill(palette.bg_elevated)
+                    .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                    .corner_radius(RADIUS_LG)
+                    .shadow(palette.floating_shadow())
+                    .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_XS as i8))
+            };
+
+            let pill_pos = canvas_top_rect.left_top() + Vec2::new(12.0, 12.0);
             egui::Area::new(egui::Id::new("goodnotes_floating_undo_pill"))
                 .fixed_pos(pill_pos)
                 .order(egui::Order::Middle)
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        // Pill 1: `( ↩ | ↪ )` Undo & Redo
-                        egui::Frame::NONE
-                            .fill(palette.bg_elevated)
-                            .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                            .corner_radius(16.0)
-                            .inner_margin(egui::Margin::symmetric(8, 4))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                let current_page_id = self.library.notebooks[nb_idx].pages
-                                    [self.current_page_index]
-                                    .id
-                                    .clone();
-                                let can_undo_stroke = self.canvas_state.can_undo(&current_page_id)
-                                    || self.canvas_state.last_undo_page_id().is_some();
-                                let can_undo_doc = self
-                                    .doc_undo_stacks
-                                    .get(&notebook_id)
-                                    .map(|s| !s.is_empty())
-                                    .unwrap_or(false);
-                                let undo_enabled = can_undo_stroke || can_undo_doc;
-                                if ui
-                                    .add_enabled(
-                                        undo_enabled,
-                                        Button::new(RichText::new("↩").size(14.0).color(
-                                            if undo_enabled {
-                                                palette.text_primary
-                                            } else {
-                                                palette.text_muted
-                                            },
-                                        ))
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(self.action_hover_text(
-                                        ShortcutAction::Undo,
-                                        "Batalkan",
-                                        "Undo",
-                                    ))
-                                    .clicked()
-                                {
-                                    self.perform_undo(nb_idx);
+                        ui.spacing_mut().item_spacing.x = SPACE_SM;
+                        // Pill 1: Undo & Redo
+                        pill_frame().show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
+                            let current_page_id = self.library.notebooks[nb_idx].pages
+                                [self.current_page_index]
+                                .id
+                                .clone();
+                            let can_undo_stroke = self.canvas_state.can_undo(&current_page_id)
+                                || self.canvas_state.last_undo_page_id().is_some();
+                            let can_undo_doc = self
+                                .doc_undo_stacks
+                                .get(&notebook_id)
+                                .map(|s| !s.is_empty())
+                                .unwrap_or(false);
+                            let undo_enabled = can_undo_stroke || can_undo_doc;
+                            let (u_rect, u_resp) = ui.allocate_exact_size(
+                                Vec2::new(26.0, 26.0),
+                                if undo_enabled {
+                                    Sense::click()
+                                } else {
+                                    Sense::hover()
+                                },
+                            );
+                            if ui.is_rect_visible(u_rect) {
+                                if undo_enabled && u_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        u_rect,
+                                        RADIUS_MD,
+                                        palette.btn_neutral_hover,
+                                    );
                                 }
-
-                                ui.separator();
-
-                                let can_redo_stroke = self.canvas_state.can_redo(&current_page_id)
-                                    || self.canvas_state.last_redo_page_id().is_some();
-                                let can_redo_doc = self
-                                    .doc_redo_stacks
-                                    .get(&notebook_id)
-                                    .map(|s| !s.is_empty())
-                                    .unwrap_or(false);
-                                let redo_enabled = can_redo_stroke || can_redo_doc;
-                                if ui
-                                    .add_enabled(
-                                        redo_enabled,
-                                        Button::new(RichText::new("↪").size(14.0).color(
-                                            if redo_enabled {
-                                                palette.text_primary
-                                            } else {
-                                                palette.text_muted
-                                            },
-                                        ))
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(self.action_hover_text(
-                                        ShortcutAction::Redo,
-                                        "Ulangi",
-                                        "Redo",
-                                    ))
-                                    .clicked()
-                                {
-                                    self.perform_redo(nb_idx);
-                                }
-                            });
-
-                        // Pill 2: `( ◀ 1/N ▶ )` Page Navigation Stepper
-                        let page_count = self.library.notebooks[nb_idx].pages.len();
-                        egui::Frame::NONE
-                            .fill(palette.bg_elevated)
-                            .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                            .corner_radius(16.0)
-                            .inner_margin(egui::Margin::symmetric(8, 4))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                let has_prev = self.current_page_index > 0;
-                                if ui
-                                    .add_enabled(
-                                        has_prev,
-                                        Button::new(RichText::new("◀").size(11.5).color(
-                                            if has_prev {
-                                                palette.text_primary
-                                            } else {
-                                                palette.text_muted
-                                            },
-                                        ))
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(lang.tr(
-                                        "Halaman Sebelumnya (PageUp)",
-                                        "Previous Page (PageUp)",
-                                    ))
-                                    .clicked()
-                                {
-                                    let prev_idx = self.current_page_index - 1;
-                                    self.navigate_to_page(nb_idx, prev_idx);
-                                }
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{}/{}",
-                                        self.current_page_index + 1,
-                                        page_count
-                                    ))
-                                    .size(11.5)
-                                    .strong()
-                                    .color(palette.text_primary),
+                                icons::paint_icon(
+                                    ui.painter(),
+                                    u_rect.center(),
+                                    14.0,
+                                    if undo_enabled {
+                                        palette.text_primary
+                                    } else {
+                                        palette.text_muted
+                                    },
+                                    Icon::Undo,
                                 );
-                                let has_next = self.current_page_index + 1 < page_count;
-                                if ui
-                                    .add_enabled(
-                                        has_next,
-                                        Button::new(RichText::new("▶").size(11.5).color(
-                                            if has_next {
-                                                palette.text_primary
-                                            } else {
-                                                palette.text_muted
-                                            },
-                                        ))
-                                        .frame(false),
-                                    )
-                                    .on_hover_text(lang.tr(
-                                        "Halaman Berikutnya (PageDown)",
-                                        "Next Page (PageDown)",
-                                    ))
-                                    .clicked()
-                                {
-                                    let next_idx = self.current_page_index + 1;
-                                    self.navigate_to_page(nb_idx, next_idx);
+                            }
+                            if u_resp
+                                .on_hover_text(self.action_hover_text(
+                                    ShortcutAction::Undo,
+                                    "Batalkan",
+                                    "Undo",
+                                ))
+                                .clicked()
+                                && undo_enabled
+                            {
+                                self.perform_undo(nb_idx);
+                            }
+
+                            ui.separator();
+
+                            let can_redo_stroke = self.canvas_state.can_redo(&current_page_id)
+                                || self.canvas_state.last_redo_page_id().is_some();
+                            let can_redo_doc = self
+                                .doc_redo_stacks
+                                .get(&notebook_id)
+                                .map(|s| !s.is_empty())
+                                .unwrap_or(false);
+                            let redo_enabled = can_redo_stroke || can_redo_doc;
+                            let (r_rect, r_resp) = ui.allocate_exact_size(
+                                Vec2::new(26.0, 26.0),
+                                if redo_enabled {
+                                    Sense::click()
+                                } else {
+                                    Sense::hover()
+                                },
+                            );
+                            if ui.is_rect_visible(r_rect) {
+                                if redo_enabled && r_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        r_rect,
+                                        RADIUS_MD,
+                                        palette.btn_neutral_hover,
+                                    );
                                 }
-                            });
+                                icons::paint_icon(
+                                    ui.painter(),
+                                    r_rect.center(),
+                                    14.0,
+                                    if redo_enabled {
+                                        palette.text_primary
+                                    } else {
+                                        palette.text_muted
+                                    },
+                                    Icon::Redo,
+                                );
+                            }
+                            if r_resp
+                                .on_hover_text(self.action_hover_text(
+                                    ShortcutAction::Redo,
+                                    "Ulangi",
+                                    "Redo",
+                                ))
+                                .clicked()
+                                && redo_enabled
+                            {
+                                self.perform_redo(nb_idx);
+                            }
+                        });
+
+                        // Pill 2: Page Navigation Stepper
+                        let page_count = self.library.notebooks[nb_idx].pages.len();
+                        pill_frame().show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
+                            let has_prev = self.current_page_index > 0;
+                            let (p_rect, p_resp) = ui.allocate_exact_size(
+                                Vec2::new(22.0, 26.0),
+                                if has_prev {
+                                    Sense::click()
+                                } else {
+                                    Sense::hover()
+                                },
+                            );
+                            if ui.is_rect_visible(p_rect) {
+                                if has_prev && p_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        p_rect,
+                                        RADIUS_MD,
+                                        palette.btn_neutral_hover,
+                                    );
+                                }
+                                icons::paint_icon(
+                                    ui.painter(),
+                                    p_rect.center(),
+                                    13.0,
+                                    if has_prev {
+                                        palette.text_primary
+                                    } else {
+                                        palette.text_muted
+                                    },
+                                    Icon::ChevronLeft,
+                                );
+                            }
+                            if p_resp
+                                .on_hover_text(
+                                    lang.tr(
+                                        "Halaman sebelumnya (PageUp)",
+                                        "Previous page (PageUp)",
+                                    ),
+                                )
+                                .clicked()
+                                && has_prev
+                            {
+                                let prev_idx = self.current_page_index - 1;
+                                self.navigate_to_page(nb_idx, prev_idx);
+                            }
+                            ui.label(
+                                theme::ui_mono(
+                                    format!("{}/{}", self.current_page_index + 1, page_count),
+                                    TYPE_META,
+                                )
+                                .color(palette.text_primary),
+                            );
+                            let has_next = self.current_page_index + 1 < page_count;
+                            let (n_rect, n_resp) = ui.allocate_exact_size(
+                                Vec2::new(22.0, 26.0),
+                                if has_next {
+                                    Sense::click()
+                                } else {
+                                    Sense::hover()
+                                },
+                            );
+                            if ui.is_rect_visible(n_rect) {
+                                if has_next && n_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        n_rect,
+                                        RADIUS_MD,
+                                        palette.btn_neutral_hover,
+                                    );
+                                }
+                                icons::paint_icon(
+                                    ui.painter(),
+                                    n_rect.center(),
+                                    13.0,
+                                    if has_next {
+                                        palette.text_primary
+                                    } else {
+                                        palette.text_muted
+                                    },
+                                    Icon::ChevronRight,
+                                );
+                            }
+                            if n_resp
+                                .on_hover_text(
+                                    lang.tr(
+                                        "Halaman berikutnya (PageDown)",
+                                        "Next page (PageDown)",
+                                    ),
+                                )
+                                .clicked()
+                                && has_next
+                            {
+                                let next_idx = self.current_page_index + 1;
+                                self.navigate_to_page(nb_idx, next_idx);
+                            }
+                        });
                     });
                 });
 
             // Floating Bottom-Left Collapsible Zoom Capsule
-            let zoom_pill_pos = canvas_top_rect.left_bottom() + Vec2::new(12.0, -42.0);
+            let expand_t = ctx.animate_bool_with_time(
+                egui::Id::new("zoom_pill_expand"),
+                self.show_zoom_slider_expanded,
+                0.15,
+            );
+            let zoom_pill_pos = canvas_top_rect.left_bottom() + Vec2::new(12.0, -48.0);
             egui::Area::new(egui::Id::new("goodnotes_floating_zoom_pill"))
                 .fixed_pos(zoom_pill_pos)
                 .order(egui::Order::Middle)
                 .show(ctx, |ui| {
-                    egui::Frame::NONE
-                        .fill(palette.bg_elevated)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-                        .corner_radius(16.0)
-                        .inner_margin(if self.show_zoom_slider_expanded {
-                            egui::Margin::symmetric(10, 5)
-                        } else {
-                            egui::Margin::symmetric(8, 5)
-                        })
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
+                    pill_frame().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_XS;
 
-                                let zoom_pct = (self.canvas_state.zoom * 100.0).round() as i32;
-                                let toggle_btn = Button::new(RichText::new("🔍").size(13.5).color(
+                            let zoom_pct = (self.canvas_state.zoom * 100.0).round() as i32;
+                            let (z_rect, z_resp) =
+                                ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::click());
+                            if ui.is_rect_visible(z_rect) {
+                                if self.show_zoom_slider_expanded || z_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        z_rect,
+                                        RADIUS_MD,
+                                        if self.show_zoom_slider_expanded {
+                                            palette.accent_soft_bg
+                                        } else {
+                                            palette.btn_neutral_hover
+                                        },
+                                    );
+                                }
+                                icons::paint_icon(
+                                    ui.painter(),
+                                    z_rect.center(),
+                                    14.0,
                                     if self.show_zoom_slider_expanded {
                                         palette.accent_text
                                     } else {
                                         palette.text_primary
                                     },
-                                ))
-                                .frame(false);
+                                    Icon::ZoomIn,
+                                );
+                            }
 
+                            if z_resp
+                                .on_hover_text(if self.show_zoom_slider_expanded {
+                                    format!(
+                                        "Zoom: {zoom_pct}% — {}",
+                                        lang.tr("Klik untuk ringkas", "Click to collapse")
+                                    )
+                                } else {
+                                    format!(
+                                        "Zoom: {zoom_pct}% — {}",
+                                        lang.tr(
+                                            "Klik untuk menampilkan pengatur zoom",
+                                            "Click to show zoom slider"
+                                        )
+                                    )
+                                })
+                                .clicked()
+                            {
+                                self.show_zoom_slider_expanded = !self.show_zoom_slider_expanded;
+                            }
+
+                            if expand_t > 0.05 {
+                                ui.separator();
+
+                                if icons::icon_button(
+                                    ui,
+                                    &palette,
+                                    Icon::Minus,
+                                    false,
+                                    Vec2::splat(24.0),
+                                    12.0,
+                                )
+                                .on_hover_text(lang.tr("Perkecil zoom (-10%)", "Zoom out (-10%)"))
+                                .clicked()
+                                {
+                                    let z = (self.canvas_state.zoom - 0.1)
+                                        .max(crate::canvas::CanvasState::MIN_ZOOM);
+                                    self.apply_zoom_anchored(nb_idx, z, None);
+                                }
+
+                                ui.spacing_mut().slider_width = (92.0 * expand_t).max(16.0);
+                                let mut slider_zoom = self.canvas_state.zoom;
                                 if ui
-                                    .add(toggle_btn)
-                                    .on_hover_text(if self.show_zoom_slider_expanded {
-                                        format!(
-                                            "Zoom: {zoom_pct}% — {}",
-                                            lang.tr(
-                                                "Klik lagi untuk mengecilkan menjadi ikon",
-                                                "Click again to collapse"
-                                            )
+                                    .add(
+                                        egui::Slider::new(
+                                            &mut slider_zoom,
+                                            crate::canvas::CanvasState::MIN_ZOOM
+                                                ..=crate::canvas::CanvasState::MAX_ZOOM,
                                         )
-                                    } else {
-                                        format!(
-                                            "Zoom: {zoom_pct}% — {}",
-                                            lang.tr(
-                                                "Klik untuk menampilkan slider Zoom",
-                                                "Click to show Zoom slider"
-                                            )
-                                        )
-                                    })
+                                        .show_value(false),
+                                    )
+                                    .on_hover_text(lang.tr(
+                                        "Geser untuk mengatur tingkat zoom kanvas",
+                                        "Drag to adjust canvas zoom level",
+                                    ))
+                                    .changed()
+                                {
+                                    self.apply_zoom_anchored(nb_idx, slider_zoom, None);
+                                }
+
+                                if icons::icon_button(
+                                    ui,
+                                    &palette,
+                                    Icon::Plus,
+                                    false,
+                                    Vec2::splat(24.0),
+                                    12.0,
+                                )
+                                .on_hover_text(lang.tr("Perbesar zoom (+10%)", "Zoom in (+10%)"))
+                                .clicked()
+                                {
+                                    let z = (self.canvas_state.zoom + 0.1)
+                                        .min(crate::canvas::CanvasState::MAX_ZOOM);
+                                    self.apply_zoom_anchored(nb_idx, z, None);
+                                }
+
+                                ui.separator();
+
+                                let reset_btn = Button::new(
+                                    theme::ui_mono(format!("{zoom_pct}%"), TYPE_META)
+                                        .color(palette.text_primary),
+                                )
+                                .fill(Color32::TRANSPARENT)
+                                .min_size(Vec2::new(40.0, 24.0));
+                                if ui
+                                    .add(reset_btn)
+                                    .on_hover_text(self.action_hover_text(
+                                        ShortcutAction::ResetZoom,
+                                        "Klik untuk reset zoom ke 100%",
+                                        "Click to reset zoom to 100%",
+                                    ))
                                     .clicked()
                                 {
-                                    self.show_zoom_slider_expanded =
-                                        !self.show_zoom_slider_expanded;
+                                    self.apply_zoom_anchored(nb_idx, 1.0, None);
+                                    self.canvas_pan_offset = Vec2::ZERO;
                                 }
-
-                                if self.show_zoom_slider_expanded {
-                                    ui.separator();
-
-                                    if ui
-                                        .add(
-                                            Button::new(
-                                                RichText::new("-")
-                                                    .size(13.5)
-                                                    .strong()
-                                                    .color(palette.text_primary),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .on_hover_text(
-                                            lang.tr("Perkecil Zoom (-10%)", "Zoom Out (-10%)"),
-                                        )
-                                        .clicked()
-                                    {
-                                        let z = (self.canvas_state.zoom - 0.1)
-                                            .max(crate::canvas::CanvasState::MIN_ZOOM);
-                                        self.apply_zoom_anchored(nb_idx, z, None);
-                                    }
-
-                                    ui.spacing_mut().slider_width = 95.0;
-                                    let mut slider_zoom = self.canvas_state.zoom;
-                                    if ui
-                                        .add(
-                                            egui::Slider::new(
-                                                &mut slider_zoom,
-                                                crate::canvas::CanvasState::MIN_ZOOM
-                                                    ..=crate::canvas::CanvasState::MAX_ZOOM,
-                                            )
-                                            .show_value(false),
-                                        )
-                                        .on_hover_text(lang.tr(
-                                            "Geser untuk mengatur tingkat Zoom kanvas",
-                                            "Drag to adjust canvas Zoom level",
-                                        ))
-                                        .changed()
-                                    {
-                                        self.apply_zoom_anchored(nb_idx, slider_zoom, None);
-                                    }
-
-                                    if ui
-                                        .add(
-                                            Button::new(
-                                                RichText::new("+")
-                                                    .size(13.5)
-                                                    .strong()
-                                                    .color(palette.text_primary),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .on_hover_text(
-                                            lang.tr("Perbesar Zoom (+10%)", "Zoom In (+10%)"),
-                                        )
-                                        .clicked()
-                                    {
-                                        let z = (self.canvas_state.zoom + 0.1)
-                                            .min(crate::canvas::CanvasState::MAX_ZOOM);
-                                        self.apply_zoom_anchored(nb_idx, z, None);
-                                    }
-
-                                    ui.separator();
-
-                                    if ui
-                                        .add(
-                                            Button::new(
-                                                RichText::new(format!("{zoom_pct}%"))
-                                                    .size(11.5)
-                                                    .strong()
-                                                    .color(palette.text_primary),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .on_hover_text(self.action_hover_text(
-                                            ShortcutAction::ResetZoom,
-                                            "Klik untuk Reset Zoom ke 100%",
-                                            "Click to Reset Zoom to 100%",
-                                        ))
-                                        .clicked()
-                                    {
-                                        self.apply_zoom_anchored(nb_idx, 1.0, None);
-                                        self.canvas_pan_offset = Vec2::ZERO;
-                                    }
-                                }
-                            });
+                            }
                         });
+                    });
                 });
         }
 
