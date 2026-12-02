@@ -2,6 +2,7 @@ use crate::canvas::state::CanvasState;
 use crate::canvas::types::{ActiveTool, ResizeCorner};
 use crate::canvas::widgets::{
     render_floating_connector_toolbar, render_floating_shape_toolbar, render_floating_text_toolbar,
+    safe_clamp_x,
 };
 use crate::geometry::{
     AlignmentGuide, TransformHandleKind, combined_bounds, connector_polyline,
@@ -198,7 +199,9 @@ pub fn render_selection_gizmo(
     let accent = palette.accent;
     let lang = state.language;
 
-    if let Some((conn_id, Some(poly))) = &sel.single_connector {
+    if let Some((conn_id, Some(poly))) = &sel.single_connector
+        && poly.len() >= 2
+    {
         let is_conn_locked = page
             .objects
             .iter()
@@ -628,9 +631,11 @@ pub fn render_selection_gizmo(
             };
             if let Some(label) = readout {
                 let bottom_anchor = Pos2::new(
-                    ((s_sw.x + s_se.x) * 0.5)
-                        .clamp(canvas_rect.left() + 48.0, canvas_rect.right() - 48.0),
-                    (s_sw.y.max(s_se.y) + 22.0).min(canvas_rect.bottom() - 18.0),
+                    safe_clamp_x((s_sw.x + s_se.x) * 0.5, canvas_rect, 48.0),
+                    (s_sw.y.max(s_se.y) + 22.0).clamp(
+                        canvas_rect.top() + 18.0,
+                        (canvas_rect.bottom() - 18.0).max(canvas_rect.top() + 18.0),
+                    ),
                 );
                 let pill_rect = Rect::from_center_size(bottom_anchor, Vec2::new(84.0, 22.0));
                 painter.rect(

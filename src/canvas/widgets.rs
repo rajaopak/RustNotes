@@ -16,6 +16,29 @@ pub(crate) fn format_stroke_px(width: f32) -> String {
     }
 }
 
+/// Menjepit koordinat X secara aman ke dalam `[bounds.left() + margin, bounds.right() - margin]`
+/// tanpa pernah panic apabila `bounds.width() < margin * 2.0`.
+pub(crate) fn safe_clamp_x(x: f32, bounds: Rect, margin: f32) -> f32 {
+    let min_x = bounds.left() + margin;
+    let max_x = bounds.right() - margin;
+    if min_x <= max_x {
+        x.clamp(min_x, max_x)
+    } else {
+        bounds.center().x
+    }
+}
+
+/// Mengembalikan batas viewport layar terlihat untuk penempatan floating toolbar (`egui::Area`),
+/// jatuh kembali ke `canvas_rect` bila viewport tidak positif.
+fn floating_toolbar_bounds(ui: &Ui, canvas_rect: Rect) -> Rect {
+    let viewport = ui.clip_rect().intersect(ui.ctx().screen_rect());
+    if viewport.is_positive() {
+        viewport
+    } else {
+        canvas_rect
+    }
+}
+
 /// Tema visual dinamis untuk bilah alat mengambang (Floating Toolbars: Connector, Shape, Text).
 /// Menyesuaikan warna latar belakang, teks, border, dan tombol dengan `UiPalette` aktif (Dark / Light).
 #[derive(Clone, Copy, Debug)]
@@ -64,12 +87,14 @@ pub fn render_floating_connector_toolbar(
     canvas_rect: Rect,
     page_to_screen: impl Fn(Pos2) -> Pos2,
 ) {
+    if poly.is_empty() {
+        return;
+    }
+    let bounds = floating_toolbar_bounds(ui, canvas_rect);
     let s_mid = page_to_screen(poly[poly.len() / 2].to_pos2());
     let panel_pos = Pos2::new(
-        s_mid
-            .x
-            .clamp(canvas_rect.left() + 250.0, canvas_rect.right() - 250.0),
-        (s_mid.y - 28.0).max(canvas_rect.top() + 8.0),
+        safe_clamp_x(s_mid.x, bounds, 250.0),
+        (s_mid.y - 28.0).max(bounds.top() + 8.0),
     );
 
     let tb_style = FloatingToolbarStyle::from_ui(ui);
@@ -425,11 +450,12 @@ pub fn render_floating_shape_toolbar(
     canvas_rect: Rect,
     all_locked: bool,
 ) {
+    let bounds = floating_toolbar_bounds(ui, canvas_rect);
     let min_screen_y = s_nw.y.min(s_ne.y).min(s_rot.y);
     let center_screen_x = (s_nw.x + s_se.x) * 0.5;
     let panel_pos = Pos2::new(
-        center_screen_x.clamp(canvas_rect.left() + 250.0, canvas_rect.right() - 250.0),
-        (min_screen_y - 24.0).max(canvas_rect.top() + 8.0),
+        safe_clamp_x(center_screen_x, bounds, 250.0),
+        (min_screen_y - 24.0).max(bounds.top() + 8.0),
     );
 
     let tb_style = FloatingToolbarStyle::from_ui(ui);
@@ -775,11 +801,10 @@ pub fn render_floating_text_toolbar(
     canvas_rect: Rect,
     all_locked: bool,
 ) {
+    let bounds = floating_toolbar_bounds(ui, canvas_rect);
     let panel_pos = Pos2::new(
-        screen_top_center
-            .x
-            .clamp(canvas_rect.left() + 200.0, canvas_rect.right() - 200.0),
-        (screen_top_center.y - 18.0).max(canvas_rect.top() + 8.0),
+        safe_clamp_x(screen_top_center.x, bounds, 200.0),
+        (screen_top_center.y - 18.0).max(bounds.top() + 8.0),
     );
 
     let tb_style = FloatingToolbarStyle::from_ui(ui);

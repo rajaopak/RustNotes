@@ -7245,3 +7245,191 @@ fn test_build_app_font_definitions_excludes_heavy_emoji_font() {
         crate::model::FONT_FAMILY_UI_MEDIUM.into()
     )));
 }
+
+#[test]
+fn test_safe_clamp_x_handles_narrow_and_zero_width_bounds() {
+    use crate::canvas::widgets::safe_clamp_x;
+
+    let wide = egui::Rect::from_min_max(Pos2::new(100.0, 0.0), Pos2::new(900.0, 100.0));
+    assert_eq!(safe_clamp_x(500.0, wide, 250.0), 500.0);
+    assert_eq!(safe_clamp_x(120.0, wide, 250.0), 350.0);
+    assert_eq!(safe_clamp_x(880.0, wide, 250.0), 650.0);
+
+    // Apabila bounds lebih sempit daripada 2 * margin (mis. A4 di zoom 40%: 238px < 500px),
+    // clamp standar akan panic; safe_clamp_x harus memusatkan di bounds.center().x.
+    let a4_40_pct = egui::Rect::from_min_max(Pos2::new(50.0, 0.0), Pos2::new(288.0, 336.8));
+    assert!((safe_clamp_x(120.0, a4_40_pct, 250.0) - a4_40_pct.center().x).abs() < 1e-4);
+
+    let zero_w = egui::Rect::from_min_max(Pos2::new(75.0, 0.0), Pos2::new(75.0, 100.0));
+    assert!((safe_clamp_x(10.0, zero_w, 48.0) - 75.0).abs() < 1e-4);
+}
+
+#[test]
+fn test_lasso_selection_at_min_zoom_40_percent_and_narrow_page_never_panics() {
+    let run_case = |screen_size: Vec2, page_size: (f32, f32)| {
+        let ctx = eframe::egui::Context::default();
+        let mut page = Page::new(PageTemplate::Blank);
+        page.id = format!("zoom40-{}-{}", page_size.0, page_size.1);
+        page.width = page_size.0;
+        page.height = page_size.1;
+
+        let shape = DrawObject::Shape {
+            id: "sh40".into(),
+            shape_type: ShapeKind::Rectangle,
+            x: 20.0,
+            y: 20.0,
+            width: 80.0,
+            height: 60.0,
+            color: ColorData::from(Color32::BLUE),
+            stroke_width: 2.0,
+            fill: None,
+            rotation: 0.0,
+            corner_radius: 0.0,
+            label: None,
+            locked: false,
+            curve_points: Vec::new(),
+        };
+        let text = DrawObject::Text {
+            id: "tx40".into(),
+            x: 30.0,
+            y: 30.0,
+            text: "Zoom 40%".into(),
+            font_size: 16.0,
+            color: ColorData::from(Color32::BLACK),
+            rotation: 0.0,
+            font_family: FontFamilyPreset::SansSerif,
+            bold: false,
+            italic: false,
+            alignment: TextAlign::Left,
+        };
+        let sticky = DrawObject::StickyNote {
+            id: "st40".into(),
+            x: 25.0,
+            y: 25.0,
+            width: 90.0,
+            height: 70.0,
+            text: "Sticky 40%".into(),
+            color: ColorData::from(Color32::YELLOW),
+            text_color: ColorData::from(Color32::BLACK),
+            font_size: 14.0,
+            font_family: FontFamilyPreset::SansSerif,
+            bold: false,
+            italic: false,
+            alignment: TextAlign::Left,
+            rotation: 0.0,
+        };
+        let connector = DrawObject::Connector {
+            id: "cn40".into(),
+            start: ConnectorEnd::Free { x: 20.0, y: 40.0 },
+            end: ConnectorEnd::Free { x: 110.0, y: 90.0 },
+            route: ConnectorRoute::Straight,
+            control_points: Vec::new(),
+            style: ConnectorStyle::default(),
+            locked: false,
+        };
+        let stroke = DrawObject::Stroke {
+            id: "sk40".into(),
+            points: vec![
+                StrokePoint::new(25.0, 25.0, 0.7),
+                StrokePoint::new(95.0, 85.0, 0.7),
+            ],
+            color: ColorData::from(Color32::BLACK),
+            width: 3.0,
+            is_highlighter: false,
+            style: StrokeStyle::Solid,
+        };
+
+        let objects_to_test = vec![
+            (shape, Some("floating_shape_toolbar")),
+            (text, None),
+            (sticky, None),
+            (connector, Some("floating_connector_toolbar")),
+            (stroke, None),
+        ];
+
+        for (obj, area_name) in objects_to_test {
+            let obj_id = obj.id().to_string();
+            page.objects = vec![obj];
+            let mut state = CanvasState {
+                current_tool: ActiveTool::Lasso,
+                lasso_selection_mode: crate::model::LassoSelectionMode::Intersection,
+                zoom: 0.4,
+                ..Default::default()
+            };
+            state.rebuild_spatial_grid(&page.id, &page.objects);
+
+            let step = |page: &mut Page,
+                        state: &mut CanvasState,
+                        events: Vec<eframe::egui::Event>|
+             -> Pos2 {
+                let mut origin = Pos2::ZERO;
+                let input = eframe::egui::RawInput {
+                    screen_rect: Some(eframe::egui::Rect::from_min_size(Pos2::ZERO, screen_size)),
+                    events,
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    eframe::egui::CentralPanel::default().show(ctx, |ui| {
+                        let resp = super::render_page_canvas(ui, page, state);
+                        origin = resp.rect.min;
+                    });
+                });
+                origin
+            };
+
+            let origin = step(&mut page, &mut state, vec![]);
+            let to_screen = |px: f32, py: f32| origin + Vec2::new(px * 0.4, py * 0.4);
+            let p0 = to_screen(10.0, 10.0);
+            let p1 = to_screen(130.0, 10.0);
+            let p2 = to_screen(130.0, 120.0);
+            let p3 = to_screen(10.0, 120.0);
+
+            step(
+                &mut page,
+                &mut state,
+                vec![
+                    eframe::egui::Event::PointerMoved(p0),
+                    eframe::egui::Event::PointerButton {
+                        pos: p0,
+                        button: eframe::egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    },
+                    eframe::egui::Event::PointerMoved(p1),
+                    eframe::egui::Event::PointerMoved(p2),
+                    eframe::egui::Event::PointerMoved(p3),
+                    eframe::egui::Event::PointerButton {
+                        pos: p3,
+                        button: eframe::egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+            // Render ulang satu frame setelah objek terpilih untuk memastikan floating toolbar & gizmo aman
+            step(&mut page, &mut state, vec![]);
+            assert_eq!(
+                state.selected_ids,
+                vec![obj_id.clone()],
+                "Lasso at 40% zoom must select {obj_id}"
+            );
+
+            if let Some(name) = area_name {
+                let area_rect = ctx
+                    .memory(|m| m.area_rect(egui::Id::new(name)))
+                    .expect("Floating toolbar area must be registered cleanly at 40% zoom");
+                assert!(area_rect.left().is_finite() && area_rect.top().is_finite());
+            }
+
+            // Simulasikan drag aktif agar pill pembaca dimensi di gizmo.rs ikut terender tanpa panic
+            state.is_dragging_selection = true;
+            step(&mut page, &mut state, vec![]);
+            state.is_dragging_selection = false;
+        }
+    };
+
+    // 1. A4 standar pada zoom minimum 40% (lebar kanvas 238 px < 500 px!) di jendela normal
+    run_case(Vec2::new(1280.0, 800.0), (595.0, 842.0));
+    // 2. Halaman kustom sangat sempit (160x240 -> 64x96 px di 40% zoom) dan jendela kecil (320x240)
+    run_case(Vec2::new(320.0, 240.0), (160.0, 240.0));
+}

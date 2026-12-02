@@ -3154,7 +3154,9 @@ fn layout_axis_plot(ax: &AxisPlot, font_size: f32) -> Vec<MathLayoutItem> {
             .map(|e| clean_inline_label(e).0.chars().count())
             .max()
             .unwrap_or(4);
-        let leg_w = (max_len as f32 * tick_fs * 0.58 + 28.0).clamp(64.0, plot_w * 0.6);
+        let max_leg_w = (plot_w * 0.6).max(24.0);
+        let min_leg_w = 64.0_f32.min(max_leg_w);
+        let leg_w = (max_len as f32 * tick_fs * 0.58 + 28.0).clamp(min_leg_w, max_leg_w);
         let line_h = tick_fs * 1.35;
         let leg_h = ax.legend_entries.len() as f32 * line_h + 8.0;
         let leg_x = plot_rect_max.x - leg_w - 8.0;
