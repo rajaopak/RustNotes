@@ -1,4 +1,4 @@
-use super::expr::{eval_const_expr, eval_math_expr, eval_math_expr_2d};
+use super::expr::{CompiledMathExpr, eval_const_expr};
 use super::{
     MathLayoutItem, MathLineDash, MathParseError, extract_braced_group, extract_bracket_group,
     strip_latex_comments,
@@ -1962,25 +1962,27 @@ fn layout_tikzpicture(pic: &TikzPicture, font_size: f32) -> Vec<MathLayoutItem> 
                             let n = (*samples).clamp(8, 300);
                             let (a, b) = *domain;
                             let mut run = Vec::new();
-                            for k in 0..n {
-                                let t = k as f64 / ((n - 1) as f64);
-                                let xv = a + (b - a) * t;
-                                if let Some(yv) = eval_math_expr(expr, xv) {
-                                    run.push(Pos2::new(
-                                        (xv as f32) * unit_px,
-                                        -(yv as f32) * unit_px,
-                                    ));
-                                } else if run.len() >= 2 {
-                                    items.push(MathLayoutItem::Polyline {
-                                        points: std::mem::take(&mut run),
-                                        stroke_width: style.stroke_width,
-                                        color: style.draw_color,
-                                        dash: style.dash,
-                                        arrow_start: false,
-                                        arrow_end: false,
-                                    });
-                                } else {
-                                    run.clear();
+                            if let Some(compiled) = CompiledMathExpr::compile(expr) {
+                                for k in 0..n {
+                                    let t = k as f64 / ((n - 1) as f64);
+                                    let xv = a + (b - a) * t;
+                                    if let Some(yv) = compiled.eval_1d(xv) {
+                                        run.push(Pos2::new(
+                                            (xv as f32) * unit_px,
+                                            -(yv as f32) * unit_px,
+                                        ));
+                                    } else if run.len() >= 2 {
+                                        items.push(MathLayoutItem::Polyline {
+                                            points: std::mem::take(&mut run),
+                                            stroke_width: style.stroke_width,
+                                            color: style.draw_color,
+                                            dash: style.dash,
+                                            arrow_start: false,
+                                            arrow_end: false,
+                                        });
+                                    } else {
+                                        run.clear();
+                                    }
                                 }
                             }
                             if run.len() >= 2 {
@@ -2151,6 +2153,7 @@ fn layout_axis_plot_3d(ax: &AxisPlot, font_size: f32) -> Vec<MathLayoutItem> {
                     .unwrap_or(nx)
                     .clamp(6, 32);
 
+                let compiled = CompiledMathExpr::compile(expr);
                 let mut pts = Vec::with_capacity(nx * ny);
                 for iy in 0..ny {
                     let ty = iy as f64 / ((ny - 1) as f64);
@@ -2158,7 +2161,7 @@ fn layout_axis_plot_3d(ax: &AxisPlot, font_size: f32) -> Vec<MathLayoutItem> {
                     for ix in 0..nx {
                         let tx = ix as f64 / ((nx - 1) as f64);
                         let xv = dx0 + (dx1 - dx0) * tx;
-                        if let Some(zv) = eval_math_expr_2d(expr, xv, yv)
+                        if let Some(zv) = compiled.as_ref().and_then(|c| c.eval_2d(xv, yv))
                             && zv.abs() < 1e6
                         {
                             include_pt(xv, yv, zv);
@@ -2179,15 +2182,19 @@ fn layout_axis_plot_3d(ax: &AxisPlot, font_size: f32) -> Vec<MathLayoutItem> {
                 let (d0, d1) = pspec.style.domain.unwrap_or(ax.domain);
                 let n = pspec.style.samples.unwrap_or(80).clamp(12, 240);
                 let mut pts = Vec::with_capacity(n);
-                for k in 0..n {
-                    let tv = d0 + (d1 - d0) * (k as f64 / ((n - 1) as f64));
-                    if let (Some(xv), Some(yv), Some(zv)) = (
-                        eval_math_expr(fx, tv),
-                        eval_math_expr(fy, tv),
-                        eval_math_expr(fz, tv),
-                    ) {
-                        include_pt(xv, yv, zv);
-                        pts.push((xv, yv, zv));
+                if let (Some(cx), Some(cy), Some(cz)) = (
+                    CompiledMathExpr::compile(fx),
+                    CompiledMathExpr::compile(fy),
+                    CompiledMathExpr::compile(fz),
+                ) {
+                    for k in 0..n {
+                        let tv = d0 + (d1 - d0) * (k as f64 / ((n - 1) as f64));
+                        if let (Some(xv), Some(yv), Some(zv)) =
+                            (cx.eval_1d(tv), cy.eval_1d(tv), cz.eval_1d(tv))
+                        {
+                            include_pt(xv, yv, zv);
+                            pts.push((xv, yv, zv));
+                        }
                     }
                 }
                 param_curves.push((pspec, pts));
@@ -2691,20 +2698,22 @@ fn layout_axis_plot(ax: &AxisPlot, font_size: f32) -> Vec<MathLayoutItem> {
                 let d1 = ax.xmax.unwrap_or(d1);
                 let n = pspec.style.samples.unwrap_or(ax.samples).clamp(8, 400);
                 let mut cur_run: Vec<(f64, f64)> = Vec::new();
-                for k in 0..n {
-                    let t = k as f64 / ((n - 1) as f64);
-                    let xv = d0 + (d1 - d0) * t;
-                    if let Some(yv) = eval_math_expr(expr, xv)
-                        && yv.abs() < 1e5
-                    {
-                        cur_run.push((xv, yv));
-                        raw_pts.push((xv, yv));
-                        data_xmin = data_xmin.min(xv);
-                        data_xmax = data_xmax.max(xv);
-                        data_ymin = data_ymin.min(yv);
-                        data_ymax = data_ymax.max(yv);
-                    } else if !cur_run.is_empty() {
-                        runs.push(std::mem::take(&mut cur_run));
+                if let Some(compiled) = CompiledMathExpr::compile(expr) {
+                    for k in 0..n {
+                        let t = k as f64 / ((n - 1) as f64);
+                        let xv = d0 + (d1 - d0) * t;
+                        if let Some(yv) = compiled.eval_1d(xv)
+                            && yv.abs() < 1e5
+                        {
+                            cur_run.push((xv, yv));
+                            raw_pts.push((xv, yv));
+                            data_xmin = data_xmin.min(xv);
+                            data_xmax = data_xmax.max(xv);
+                            data_ymin = data_ymin.min(yv);
+                            data_ymax = data_ymax.max(yv);
+                        } else if !cur_run.is_empty() {
+                            runs.push(std::mem::take(&mut cur_run));
+                        }
                     }
                 }
                 if !cur_run.is_empty() {

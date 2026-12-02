@@ -1987,13 +1987,14 @@ impl RustNotesApp {
         ];
 
         for (tool_var, icon) in tools {
-            let tooltip = self.tool_hover_text(tool_var);
             let is_sel = match (self.canvas_state.current_tool, tool_var) {
                 (ActiveTool::Shape(_), ActiveTool::Shape(_)) => true,
                 (a, b) => a == b,
             };
             let resp = icons::icon_button(ui, &palette, icon, is_sel, Vec2::splat(30.0), 15.0)
-                .on_hover_text(tooltip);
+                .on_hover_ui(|ui| {
+                    ui.label(self.tool_hover_text(tool_var));
+                });
 
             if resp.clicked() {
                 if tool_var == ActiveTool::Equation {

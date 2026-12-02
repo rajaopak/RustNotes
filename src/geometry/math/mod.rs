@@ -1173,6 +1173,69 @@ impl MathLayout {
         layout
     }
 
+    /// Versi ter-cache LRU (maks 64 entri thread-local) untuk render dan hit-test per-frame.
+    pub fn compute_scaled_cached(latex: &str, font_size: f32, scale: f32) -> std::sync::Arc<Self> {
+        use std::cell::RefCell;
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        const MAX_MATH_CACHE_ENTRIES: usize = 64;
+
+        struct CachedLayoutEntry {
+            layout: Arc<MathLayout>,
+            last_used: u64,
+        }
+
+        struct MathLayoutLruCache {
+            entries: HashMap<(String, u32, u32), CachedLayoutEntry>,
+            tick: u64,
+        }
+
+        thread_local! {
+            static MATH_CACHE: RefCell<MathLayoutLruCache> = RefCell::new(MathLayoutLruCache {
+                entries: HashMap::new(),
+                tick: 0,
+            });
+        }
+
+        let eff_scale = if scale.is_finite() && scale > 1e-4 {
+            scale
+        } else {
+            1.0
+        };
+        let key = (latex.to_string(), font_size.to_bits(), eff_scale.to_bits());
+        MATH_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            cache.tick = cache.tick.wrapping_add(1);
+            let tick = cache.tick;
+            if let Some(entry) = cache.entries.get_mut(&key) {
+                entry.last_used = tick;
+                return Arc::clone(&entry.layout);
+            }
+            let built = Arc::new(Self::compute_scaled(latex, font_size, eff_scale));
+            while cache.entries.len() >= MAX_MATH_CACHE_ENTRIES {
+                if let Some(oldest_key) = cache
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone())
+                {
+                    cache.entries.remove(&oldest_key);
+                } else {
+                    break;
+                }
+            }
+            cache.entries.insert(
+                key,
+                CachedLayoutEntry {
+                    layout: Arc::clone(&built),
+                    last_used: tick,
+                },
+            );
+            built
+        })
+    }
+
     /// Menskalakan seluruh dimensi dan primitif item tata letak secara proporsional seragam terhadap `(0, 0)`.
     pub fn scale_uniform(&mut self, scale: f32) {
         let s = if scale.is_finite() && scale > 1e-4 {

@@ -6891,3 +6891,41 @@ fn test_latex_data_graph_and_3d_graph_linear_scaling() {
         assert!(ew_l > ew_s * 6.0 && eh_l > eh_s * 6.0);
     }
 }
+
+#[test]
+fn test_compiled_math_expr_equivalence_and_math_layout_cache() {
+    use super::math::{
+        MathLayout,
+        expr::{CompiledMathExpr, eval_math_expr, eval_math_expr_2d},
+    };
+
+    let c1 = CompiledMathExpr::compile(r"\sin(\pi * x) + 2x^2 - \cos(deg(45))").unwrap();
+    for x in [-2.0_f64, -0.5, 0.0, 0.75, 1.5] {
+        let a = c1.eval_1d(x).unwrap();
+        let b = eval_math_expr(r"\sin(\pi * x) + 2x^2 - \cos(deg(45))", x).unwrap();
+        assert!((a - b).abs() < 1e-12);
+    }
+
+    let c2 = CompiledMathExpr::compile("x*y*exp(-x^2-y^2)").unwrap();
+    for x in [-1.0_f64, 0.25, 0.8] {
+        for y in [-0.75_f64, 0.0, 1.0] {
+            let a = c2.eval_2d(x, y).unwrap();
+            let b = eval_math_expr_2d("x*y*exp(-x^2-y^2)", x, y).unwrap();
+            assert!((a - b).abs() < 1e-12);
+        }
+    }
+
+    let eq = r"\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}";
+    let direct = MathLayout::compute_scaled(eq, 22.0, 1.25);
+    let cached1 = MathLayout::compute_scaled_cached(eq, 22.0, 1.25);
+    let cached2 = MathLayout::compute_scaled_cached(eq, 22.0, 1.25);
+    assert!((cached1.width - direct.width).abs() < 1e-5);
+    assert!((cached1.height - direct.height).abs() < 1e-5);
+    assert!(std::sync::Arc::ptr_eq(&cached1, &cached2));
+
+    // Pastikan cache LRU tidak membengkak meski ratusan ekspresi unik dievaluasi
+    for i in 0..80 {
+        let unique = format!(r"\frac{{{i}}}{{x + 1}}");
+        let _ = MathLayout::compute_scaled_cached(&unique, 20.0, 1.0);
+    }
+}

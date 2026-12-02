@@ -5,121 +5,183 @@ use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
 /// ke koordinat layar terkini berdasarkan `origin` kertas (`rect.min`) dan faktor `zoom`.
 /// Dengan cara ini, goresan selalu menempel presisi di atas kertas saat di-scroll maupun di-zoom.
 pub fn transform_page_mesh_to_screen(page_mesh: &Mesh, origin: Pos2, zoom: f32) -> Mesh {
-    let mut screen_mesh = page_mesh.clone();
-    for v in &mut screen_mesh.vertices {
-        v.pos = Pos2::new(origin.x + v.pos.x * zoom, origin.y + v.pos.y * zoom);
+    let mut vertices = Vec::with_capacity(page_mesh.vertices.len());
+    for v in &page_mesh.vertices {
+        let mut nv = *v;
+        nv.pos = Pos2::new(origin.x + v.pos.x * zoom, origin.y + v.pos.y * zoom);
+        vertices.push(nv);
     }
-    screen_mesh
+    Mesh {
+        indices: page_mesh.indices.clone(),
+        vertices,
+        texture_id: page_mesh.texture_id,
+    }
+}
+
+#[inline]
+fn visible_step_range(
+    start_edge: f32,
+    end_edge: f32,
+    vis_min: f32,
+    vis_max: f32,
+    sp: f32,
+) -> (f32, f32) {
+    if sp <= 1e-3 {
+        return (end_edge, end_edge);
+    }
+    let first_k = ((vis_min - start_edge) / sp).floor().max(1.0);
+    let first = start_edge + first_k * sp;
+    let limit = vis_max.min(end_edge);
+    (first, limit)
 }
 
 pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate, zoom: f32) {
-    let spacing = 30.0 * zoom;
+    let spacing = (30.0 * zoom).max(0.5);
+    let vis = rect.intersect(painter.clip_rect().expand(spacing * 1.5));
+    if !vis.is_positive() {
+        return;
+    }
     let line_color = Color32::from_rgb(220, 226, 231);
 
     match template {
         PageTemplate::Blank => {}
         PageTemplate::Ruled => {
-            let mut y = rect.top() + spacing;
-            while y < rect.bottom() {
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), spacing);
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            while y < y_end {
                 painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+                    [Pos2::new(x0, y), Pos2::new(x1, y)],
                     Stroke::new(0.8_f32, line_color),
                 );
                 y += spacing;
             }
         }
         PageTemplate::RuledNarrow => {
-            let sp = 20.0 * zoom;
-            let mut y = rect.top() + sp;
-            while y < rect.bottom() {
+            let sp = (20.0 * zoom).max(0.5);
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            while y < y_end {
                 painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+                    [Pos2::new(x0, y), Pos2::new(x1, y)],
                     Stroke::new(0.7_f32, line_color),
                 );
                 y += sp;
             }
         }
         PageTemplate::RuledWide => {
-            let sp = 40.0 * zoom;
-            let mut y = rect.top() + sp;
-            while y < rect.bottom() {
+            let sp = (40.0 * zoom).max(0.5);
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            while y < y_end {
                 painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+                    [Pos2::new(x0, y), Pos2::new(x1, y)],
                     Stroke::new(0.85_f32, line_color),
                 );
                 y += sp;
             }
         }
         PageTemplate::Grid => {
-            let mut y = rect.top() + spacing;
-            while y < rect.bottom() {
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), spacing);
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            while y < y_end {
                 painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+                    [Pos2::new(x0, y), Pos2::new(x1, y)],
                     Stroke::new(0.8_f32, line_color),
                 );
                 y += spacing;
             }
-            let mut x = rect.left() + spacing;
-            while x < rect.right() {
+            let (mut x, x_end) =
+                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), spacing);
+            let y0 = vis.top().max(rect.top());
+            let y1 = vis.bottom().min(rect.bottom());
+            while x < x_end {
                 painter.line_segment(
-                    [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                    [Pos2::new(x, y0), Pos2::new(x, y1)],
                     Stroke::new(0.8_f32, line_color),
                 );
                 x += spacing;
             }
         }
         PageTemplate::GridFine => {
-            let sp = 15.0 * zoom;
-            let mut y = rect.top() + sp;
-            while y < rect.bottom() {
+            let sp = (15.0 * zoom).max(0.5);
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            while y < y_end {
                 painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+                    [Pos2::new(x0, y), Pos2::new(x1, y)],
                     Stroke::new(0.6_f32, line_color),
                 );
                 y += sp;
             }
-            let mut x = rect.left() + sp;
-            while x < rect.right() {
+            let (mut x, x_end) =
+                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
+            let y0 = vis.top().max(rect.top());
+            let y1 = vis.bottom().min(rect.bottom());
+            while x < x_end {
                 painter.line_segment(
-                    [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                    [Pos2::new(x, y0), Pos2::new(x, y1)],
                     Stroke::new(0.6_f32, line_color),
                 );
                 x += sp;
             }
         }
         PageTemplate::Dotted => {
-            let mut y = rect.top() + spacing;
-            while y < rect.bottom() {
-                let mut x = rect.left() + spacing;
-                while x < rect.right() {
-                    painter.circle_filled(Pos2::new(x, y), 1.0, Color32::from_rgb(204, 211, 218));
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), spacing);
+            let (x_start, x_end) =
+                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), spacing);
+            let dot_col = Color32::from_rgb(204, 211, 218);
+            while y < y_end {
+                let mut x = x_start;
+                while x < x_end {
+                    painter.circle_filled(Pos2::new(x, y), 1.0, dot_col);
                     x += spacing;
                 }
                 y += spacing;
             }
         }
         PageTemplate::DottedFine => {
-            let sp = 15.0 * zoom;
-            let mut y = rect.top() + sp;
-            while y < rect.bottom() {
-                let mut x = rect.left() + sp;
-                while x < rect.right() {
-                    painter.circle_filled(Pos2::new(x, y), 0.75, Color32::from_rgb(204, 211, 218));
+            let sp = (15.0 * zoom).max(0.5);
+            let (mut y, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
+            let (x_start, x_end) =
+                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
+            let dot_col = Color32::from_rgb(204, 211, 218);
+            while y < y_end {
+                let mut x = x_start;
+                while x < x_end {
+                    painter.circle_filled(Pos2::new(x, y), 0.75, dot_col);
                     x += sp;
                 }
                 y += sp;
             }
         }
         PageTemplate::Isometric => {
-            let dx = 30.0 * zoom;
-            let dy = 30.0 * 0.8660254 * zoom;
+            let dx = (30.0 * zoom).max(0.5);
+            let dy = (30.0 * 0.8660254 * zoom).max(0.5);
             let dot_col = Color32::from_rgb(204, 211, 218);
-            let mut row = 0usize;
-            let mut y = rect.top() + dy;
-            while y < rect.bottom() {
+            let start_k = ((vis.top() - rect.top()) / dy).floor().max(1.0) as usize;
+            let mut row = start_k - 1;
+            let mut y = rect.top() + (start_k as f32) * dy;
+            let y_end = vis.bottom().min(rect.bottom());
+            let vis_x_min = vis.left();
+            let x_end = vis.right().min(rect.right());
+            while y < y_end {
                 let x_offset = if row % 2 == 1 { dx * 0.5 } else { 0.0 };
-                let mut x = rect.left() + x_offset + dx;
-                while x < rect.right() {
+                let x_origin = rect.left() + x_offset;
+                let first_xk = ((vis_x_min - x_origin) / dx).floor().max(1.0);
+                let mut x = x_origin + first_xk * dx;
+                while x < x_end {
                     painter.circle_filled(Pos2::new(x, y), 0.9, dot_col);
                     x += dx;
                 }
@@ -132,11 +194,17 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             let summary_y = rect.bottom() - rect.height() * 0.16;
             let cue_x = rect.left() + rect.width() * 0.28;
 
-            // Ruled lines in main area
-            let mut y = rect.top() + spacing * 1.5;
-            while y < summary_y {
+            // Ruled lines in main area (dibatasi viewport terlihat)
+            let start_k = ((vis.top() - (rect.top() + spacing * 0.5)) / spacing)
+                .floor()
+                .max(1.0);
+            let mut y = rect.top() + spacing * 0.5 + start_k * spacing;
+            let y_end = vis.bottom().min(summary_y);
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            while y < y_end {
                 painter.line_segment(
-                    [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+                    [Pos2::new(x0, y), Pos2::new(x1, y)],
                     Stroke::new(0.8_f32, Color32::from_rgb(230, 235, 240)),
                 );
                 y += spacing;
@@ -740,7 +808,7 @@ pub fn draw_non_stroke_object(
         } => {
             let screen_pos = page_to_screen(Pos2::new(*x, *y));
             let layout =
-                crate::geometry::math::MathLayout::compute_scaled(latex, *font_size, *scale);
+                crate::geometry::math::MathLayout::compute_scaled_cached(latex, *font_size, *scale);
             layout.render(painter, screen_pos, zoom, *rotation, color.to_color32());
         }
     }

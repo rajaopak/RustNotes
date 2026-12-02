@@ -292,9 +292,7 @@ fn render_page_background_and_objects(
                 let aa_bucket = (state.zoom * ppp * 4.0).round().clamp(1.0, 65535.0) as u32;
                 let style_rev: u32 = ((state.smoothing_steps as u32) << 16) | aa_bucket;
                 let key = (id.clone(), style_rev);
-                let page_mesh = if let Some(cached) = state.mesh_cache.get(&key) {
-                    cached.clone()
-                } else {
+                if !state.mesh_cache.contains_key(&key) {
                     let aa_screen_px = (1.15 / ppp).clamp(0.6, 1.25);
                     let aa_page = aa_screen_px / state.zoom.max(0.05);
                     let smoothed = smooth_stroke_points(points, state.smoothing_steps);
@@ -314,11 +312,12 @@ fn render_page_background_and_objects(
                             state.mesh_cache.remove(&k);
                         }
                     }
-                    state.mesh_cache.insert(key, mesh.clone());
-                    mesh
-                };
-                let screen_mesh = transform_page_mesh_to_screen(&page_mesh, origin, state.zoom);
-                painter.add(screen_mesh);
+                    state.mesh_cache.insert(key.clone(), mesh);
+                }
+                if let Some(page_mesh) = state.mesh_cache.get(&key) {
+                    let screen_mesh = transform_page_mesh_to_screen(page_mesh, origin, state.zoom);
+                    painter.add(screen_mesh);
+                }
             }
             _ => {
                 let obj_b = object_bounds_with_context(obj, &page.objects);

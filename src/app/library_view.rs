@@ -1629,25 +1629,35 @@ impl RustNotesApp {
                             let (f_cols, f_card_w) = compute_folder_grid(avail_w, 0.0, folder_gap);
                             let f_card_h = 68.0;
 
+                            let mut folder_nb_counts: std::collections::HashMap<&str, usize> =
+                                std::collections::HashMap::new();
+                            for n in &self.library.notebooks {
+                                if !n.trashed
+                                    && let Some(fid) = n.folder_id.as_deref()
+                                {
+                                    *folder_nb_counts.entry(fid).or_insert(0) += 1;
+                                }
+                            }
+                            let mut folder_sub_counts: std::collections::HashMap<&str, usize> =
+                                std::collections::HashMap::new();
+                            for f in &self.library.folders {
+                                if let Some(pid) = f.parent_id.as_deref() {
+                                    *folder_sub_counts.entry(pid).or_insert(0) += 1;
+                                }
+                            }
+
                             for row in current_subfolders.chunks(f_cols) {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = folder_gap;
                                     for folder in row {
-                                        let item_cnt = self
-                                            .library
-                                            .notebooks
-                                            .iter()
-                                            .filter(|n| {
-                                                !n.trashed
-                                                    && n.folder_id.as_deref() == Some(&folder.id)
-                                            })
-                                            .count();
-                                        let sub_cnt = self
-                                            .library
-                                            .folders
-                                            .iter()
-                                            .filter(|f| f.parent_id.as_deref() == Some(&folder.id))
-                                            .count();
+                                        let item_cnt = folder_nb_counts
+                                            .get(folder.id.as_str())
+                                            .copied()
+                                            .unwrap_or(0);
+                                        let sub_cnt = folder_sub_counts
+                                            .get(folder.id.as_str())
+                                            .copied()
+                                            .unwrap_or(0);
 
                                         let (rect, resp) = ui.allocate_exact_size(
                                             Vec2::new(f_card_w, f_card_h),
@@ -1675,93 +1685,95 @@ impl RustNotesApp {
                                             drop_to_folder = Some(Some(folder.id.clone()));
                                         }
 
-                                        let painter = ui.painter_at(rect);
-                                        let bg_col = if is_drop_target {
-                                            palette.bg_card_selected
-                                        } else if resp.hovered() {
-                                            palette.bg_card_hover
-                                        } else {
-                                            palette.bg_card
-                                        };
-                                        painter.rect_filled(rect, RADIUS_LG, bg_col);
-                                        if is_drop_target {
-                                            painter.rect_stroke(
-                                                rect,
-                                                RADIUS_LG,
-                                                Stroke::new(1.5_f32, palette.accent),
-                                                StrokeKind::Inside,
+                                        if ui.clip_rect().expand(200.0).intersects(rect) {
+                                            let painter = ui.painter_at(rect);
+                                            let bg_col = if is_drop_target {
+                                                palette.bg_card_selected
+                                            } else if resp.hovered() {
+                                                palette.bg_card_hover
+                                            } else {
+                                                palette.bg_card
+                                            };
+                                            painter.rect_filled(rect, RADIUS_LG, bg_col);
+                                            if is_drop_target {
+                                                painter.rect_stroke(
+                                                    rect,
+                                                    RADIUS_LG,
+                                                    Stroke::new(1.5_f32, palette.accent),
+                                                    StrokeKind::Inside,
+                                                );
+                                            }
+                                            painter.rect_filled(
+                                                Rect::from_min_size(
+                                                    rect.min,
+                                                    Vec2::new(rect.width(), 4.0),
+                                                ),
+                                                CornerRadius {
+                                                    nw: 12,
+                                                    ne: 12,
+                                                    se: 0,
+                                                    sw: 0,
+                                                },
+                                                folder.color.to_color32(),
+                                            );
+
+                                            paint_icon(
+                                                &painter,
+                                                Pos2::new(rect.left() + 20.0, rect.center().y),
+                                                18.0,
+                                                palette.text_secondary,
+                                                Icon::Folder,
+                                            );
+
+                                            let name_font = FontId::proportional(TYPE_BODY);
+                                            let fitted_name = fit_title_to_width(
+                                                &painter,
+                                                &folder.name,
+                                                &name_font,
+                                                palette.text_primary,
+                                                (f_card_w - 52.0).max(40.0),
+                                            );
+                                            painter.text(
+                                                rect.left_top() + Vec2::new(40.0, 16.0),
+                                                egui::Align2::LEFT_TOP,
+                                                fitted_name,
+                                                name_font,
+                                                palette.text_primary,
+                                            );
+
+                                            let sub_label = if is_drop_target {
+                                                lang.tr("Lepas di sini", "Drop here").to_string()
+                                            } else if sub_cnt > 0 {
+                                                match lang {
+                                                    AppLanguage::Indonesian => {
+                                                        format!("{item_cnt} buku · {sub_cnt} folder")
+                                                    }
+                                                    AppLanguage::English => {
+                                                        format!("{item_cnt} notes · {sub_cnt} folders")
+                                                    }
+                                                }
+                                            } else {
+                                                match lang {
+                                                    AppLanguage::Indonesian => {
+                                                        format!("{item_cnt} buku")
+                                                    }
+                                                    AppLanguage::English => {
+                                                        format!("{item_cnt} items")
+                                                    }
+                                                }
+                                            };
+                                            painter.text(
+                                                rect.left_top() + Vec2::new(40.0, 38.0),
+                                                egui::Align2::LEFT_TOP,
+                                                sub_label,
+                                                FontId::proportional(TYPE_META),
+                                                if is_drop_target {
+                                                    palette.accent_text
+                                                } else {
+                                                    palette.text_muted
+                                                },
                                             );
                                         }
-                                        painter.rect_filled(
-                                            Rect::from_min_size(
-                                                rect.min,
-                                                Vec2::new(rect.width(), 4.0),
-                                            ),
-                                            CornerRadius {
-                                                nw: 12,
-                                                ne: 12,
-                                                se: 0,
-                                                sw: 0,
-                                            },
-                                            folder.color.to_color32(),
-                                        );
-
-                                        paint_icon(
-                                            &painter,
-                                            Pos2::new(rect.left() + 20.0, rect.center().y),
-                                            18.0,
-                                            palette.text_secondary,
-                                            Icon::Folder,
-                                        );
-
-                                        let name_font = FontId::proportional(TYPE_BODY);
-                                        let fitted_name = fit_title_to_width(
-                                            &painter,
-                                            &folder.name,
-                                            &name_font,
-                                            palette.text_primary,
-                                            (f_card_w - 52.0).max(40.0),
-                                        );
-                                        painter.text(
-                                            rect.left_top() + Vec2::new(40.0, 16.0),
-                                            egui::Align2::LEFT_TOP,
-                                            fitted_name,
-                                            name_font,
-                                            palette.text_primary,
-                                        );
-
-                                        let sub_label = if is_drop_target {
-                                            lang.tr("Lepas di sini", "Drop here").to_string()
-                                        } else if sub_cnt > 0 {
-                                            match lang {
-                                                AppLanguage::Indonesian => {
-                                                    format!("{item_cnt} buku · {sub_cnt} folder")
-                                                }
-                                                AppLanguage::English => {
-                                                    format!("{item_cnt} notes · {sub_cnt} folders")
-                                                }
-                                            }
-                                        } else {
-                                            match lang {
-                                                AppLanguage::Indonesian => {
-                                                    format!("{item_cnt} buku")
-                                                }
-                                                AppLanguage::English => {
-                                                    format!("{item_cnt} items")
-                                                }
-                                            }
-                                        };
-                                        painter.text(
-                                            rect.left_top() + Vec2::new(40.0, 38.0),
-                                            egui::Align2::LEFT_TOP,
-                                            sub_label,
-                                            FontId::proportional(TYPE_META),
-                                            if is_drop_target {
-                                                palette.accent_text
-                                            } else {
-                                                palette.text_muted
-                                            },
-                                        );
 
                                         if resp.clicked() && !dragging_any {
                                             action_open_folder = Some(folder.id.clone());
@@ -2066,76 +2078,10 @@ impl RustNotesApp {
                                                         Some(LibraryDragPayload::Notebooks(ids));
                                                 }
 
-                                                let painter = ui.painter_at(rect);
-                                                draw_rustnotes_cover(
-                                                    &painter,
-                                                    rect,
-                                                    &note.title,
-                                                    note.cover_color.to_color32(),
-                                                    note.favorite,
-                                                );
-
-                                                let cover_rounding = CornerRadius {
-                                                    nw: 2,
-                                                    ne: 10,
-                                                    se: 10,
-                                                    sw: 2,
-                                                };
-                                                if is_being_dragged {
-                                                    painter.rect_filled(
-                                                        rect,
-                                                        cover_rounding,
-                                                        Color32::from_rgba_unmultiplied(
-                                                            0, 0, 0, 90,
-                                                        ),
-                                                    );
-                                                }
-
-                                                if is_selected {
-                                                    painter.rect_stroke(
-                                                        rect,
-                                                        cover_rounding,
-                                                        Stroke::new(2.0_f32, palette.accent),
-                                                        StrokeKind::Inside,
-                                                    );
-                                                }
-
-                                                // Selection Checkbox Badge
-                                                if self.library_select_mode || is_selected {
-                                                    let cb_rect = Rect::from_min_size(
-                                                        rect.left_top()
-                                                            + Vec2::new(16.0, SPACE_SM),
-                                                        Vec2::splat(20.0),
-                                                    );
-                                                    painter.rect_filled(
-                                                        cb_rect,
-                                                        RADIUS_SM,
-                                                        if is_selected {
-                                                            palette.accent
-                                                        } else {
-                                                            Color32::from_rgba_unmultiplied(
-                                                                20, 20, 22, 180,
-                                                            )
-                                                        },
-                                                    );
-                                                    painter.rect_stroke(
-                                                        cb_rect,
-                                                        RADIUS_SM,
-                                                        Stroke::new(1.0_f32, Color32::WHITE),
-                                                        StrokeKind::Outside,
-                                                    );
-                                                    if is_selected {
-                                                        paint_icon(
-                                                            &painter,
-                                                            cb_rect.center(),
-                                                            12.0,
-                                                            Color32::WHITE,
-                                                            Icon::Check,
-                                                        );
-                                                    }
-                                                }
-
-                                                // Hover quick-bookmark ribbon button (bottom-left away from spine)
+                                                let is_card_visible = ui
+                                                    .clip_rect()
+                                                    .expand(200.0)
+                                                    .intersects(rect);
                                                 let fav_rect = Rect::from_min_size(
                                                     rect.left_bottom() + Vec2::new(16.0, -30.0),
                                                     Vec2::splat(24.0),
@@ -2147,36 +2093,112 @@ impl RustNotesApp {
                                                     ptr_pos.is_some_and(|p| fav_rect.contains(p));
                                                 let mut handled_overlay_click = false;
 
+                                                if is_card_visible {
+                                                    let painter = ui.painter_at(rect);
+                                                    draw_rustnotes_cover(
+                                                        &painter,
+                                                        rect,
+                                                        &note.title,
+                                                        note.cover_color.to_color32(),
+                                                        note.favorite,
+                                                    );
+
+                                                    let cover_rounding = CornerRadius {
+                                                        nw: 2,
+                                                        ne: 10,
+                                                        se: 10,
+                                                        sw: 2,
+                                                    };
+                                                    if is_being_dragged {
+                                                        painter.rect_filled(
+                                                            rect,
+                                                            cover_rounding,
+                                                            Color32::from_rgba_unmultiplied(
+                                                                0, 0, 0, 90,
+                                                            ),
+                                                        );
+                                                    }
+
+                                                    if is_selected {
+                                                        painter.rect_stroke(
+                                                            rect,
+                                                            cover_rounding,
+                                                            Stroke::new(2.0_f32, palette.accent),
+                                                            StrokeKind::Inside,
+                                                        );
+                                                    }
+
+                                                    // Selection Checkbox Badge
+                                                    if self.library_select_mode || is_selected {
+                                                        let cb_rect = Rect::from_min_size(
+                                                            rect.left_top()
+                                                                + Vec2::new(16.0, SPACE_SM),
+                                                            Vec2::splat(20.0),
+                                                        );
+                                                        painter.rect_filled(
+                                                            cb_rect,
+                                                            RADIUS_SM,
+                                                            if is_selected {
+                                                                palette.accent
+                                                            } else {
+                                                                Color32::from_rgba_unmultiplied(
+                                                                    20, 20, 22, 180,
+                                                                )
+                                                            },
+                                                        );
+                                                        painter.rect_stroke(
+                                                            cb_rect,
+                                                            RADIUS_SM,
+                                                            Stroke::new(1.0_f32, Color32::WHITE),
+                                                            StrokeKind::Outside,
+                                                        );
+                                                        if is_selected {
+                                                            paint_icon(
+                                                                &painter,
+                                                                cb_rect.center(),
+                                                                12.0,
+                                                                Color32::WHITE,
+                                                                Icon::Check,
+                                                            );
+                                                        }
+                                                    }
+
+                                                    if card_hovered
+                                                        && !note.trashed
+                                                        && !self.library_select_mode
+                                                    {
+                                                        painter.rect_filled(
+                                                            fav_rect,
+                                                            RADIUS_SM,
+                                                            Color32::from_rgba_unmultiplied(
+                                                                20, 20, 22, 180,
+                                                            ),
+                                                        );
+                                                        paint_icon(
+                                                            &painter,
+                                                            fav_rect.center(),
+                                                            13.0,
+                                                            if note.favorite {
+                                                                Color32::from_rgb(229, 182, 58)
+                                                            } else {
+                                                                Color32::WHITE
+                                                            },
+                                                            if note.favorite {
+                                                                Icon::BookmarkRibbonFilled
+                                                            } else {
+                                                                Icon::BookmarkRibbon
+                                                            },
+                                                        );
+                                                    }
+                                                }
                                                 if card_hovered
                                                     && !note.trashed
                                                     && !self.library_select_mode
+                                                    && resp.clicked()
+                                                    && fav_hovered
                                                 {
-                                                    painter.rect_filled(
-                                                        fav_rect,
-                                                        RADIUS_SM,
-                                                        Color32::from_rgba_unmultiplied(
-                                                            20, 20, 22, 180,
-                                                        ),
-                                                    );
-                                                    paint_icon(
-                                                        &painter,
-                                                        fav_rect.center(),
-                                                        13.0,
-                                                        if note.favorite {
-                                                            Color32::from_rgb(229, 182, 58)
-                                                        } else {
-                                                            Color32::WHITE
-                                                        },
-                                                        if note.favorite {
-                                                            Icon::BookmarkRibbonFilled
-                                                        } else {
-                                                            Icon::BookmarkRibbon
-                                                        },
-                                                    );
-                                                    if resp.clicked() && fav_hovered {
-                                                        to_toggle_fav = Some(*orig_idx);
-                                                        handled_overlay_click = true;
-                                                    }
+                                                    to_toggle_fav = Some(*orig_idx);
+                                                    handled_overlay_click = true;
                                                 }
 
                                                 if !handled_overlay_click && resp.clicked() {
@@ -2314,107 +2336,6 @@ impl RustNotesApp {
                                         start_drag = Some(LibraryDragPayload::Notebooks(ids));
                                     }
 
-                                    let painter = ui.painter_at(rect);
-                                    let row_bg = if is_selected {
-                                        palette.bg_card_selected
-                                    } else if resp.hovered() {
-                                        palette.bg_card_hover
-                                    } else {
-                                        palette.bg_card
-                                    };
-                                    painter.rect_filled(rect, RADIUS_MD, row_bg);
-                                    if is_selected {
-                                        painter.rect_stroke(
-                                            rect,
-                                            RADIUS_MD,
-                                            Stroke::new(1.5_f32, palette.border_accent),
-                                            StrokeKind::Inside,
-                                        );
-                                    }
-                                    // Cover color strip at left edge
-                                    painter.rect_filled(
-                                        Rect::from_min_size(rect.min, Vec2::new(6.0, row_h)),
-                                        CornerRadius {
-                                            nw: 8,
-                                            ne: 0,
-                                            se: 0,
-                                            sw: 8,
-                                        },
-                                        note.cover_color.to_color32(),
-                                    );
-
-                                    let mut left_x = rect.left() + SPACE_LG;
-                                    if self.library_select_mode || is_selected {
-                                        let cb = Rect::from_center_size(
-                                            Pos2::new(left_x + 8.0, rect.center().y),
-                                            Vec2::splat(16.0),
-                                        );
-                                        painter.rect_filled(
-                                            cb,
-                                            RADIUS_SM,
-                                            if is_selected {
-                                                palette.accent
-                                            } else {
-                                                palette.btn_neutral_bg
-                                            },
-                                        );
-                                        painter.rect_stroke(
-                                            cb,
-                                            RADIUS_SM,
-                                            Stroke::new(1.0_f32, palette.border_strong),
-                                            StrokeKind::Outside,
-                                        );
-                                        if is_selected {
-                                            paint_icon(
-                                                &painter,
-                                                cb.center(),
-                                                11.0,
-                                                Color32::WHITE,
-                                                Icon::Check,
-                                            );
-                                        }
-                                        left_x += 24.0;
-                                    }
-
-                                    let max_title_w = if show_meta_cols {
-                                        (row_w - 288.0).max(120.0)
-                                    } else {
-                                        (row_w - 96.0).max(80.0)
-                                    };
-                                    let title_font = FontId::proportional(TYPE_BODY);
-                                    let fitted_title = fit_title_to_width(
-                                        &painter,
-                                        &note.title,
-                                        &title_font,
-                                        palette.text_primary,
-                                        max_title_w,
-                                    );
-                                    if let Some(snip) = snippet {
-                                        painter.text(
-                                            Pos2::new(left_x, rect.top() + 12.0),
-                                            egui::Align2::LEFT_TOP,
-                                            fitted_title,
-                                            title_font,
-                                            palette.text_primary,
-                                        );
-                                        painter.text(
-                                            Pos2::new(left_x, rect.top() + 34.0),
-                                            egui::Align2::LEFT_TOP,
-                                            snip,
-                                            FontId::proportional(TYPE_META),
-                                            palette.accent_text,
-                                        );
-                                    } else {
-                                        painter.text(
-                                            Pos2::new(left_x, rect.center().y),
-                                            egui::Align2::LEFT_CENTER,
-                                            fitted_title,
-                                            title_font,
-                                            palette.text_primary,
-                                        );
-                                    }
-
-                                    // Bookmark ribbon button + metadata on right
                                     let fav_rect = Rect::from_center_size(
                                         rect.right_center() - Vec2::new(22.0, 0.0),
                                         Vec2::splat(24.0),
@@ -2422,57 +2343,160 @@ impl RustNotesApp {
                                     let ptr_pos = ctx.input(|i| i.pointer.hover_pos());
                                     let fav_hovered =
                                         ptr_pos.is_some_and(|p| fav_rect.contains(p));
-                                    paint_icon(
-                                        &painter,
-                                        fav_rect.center(),
-                                        15.0,
-                                        if note.favorite {
-                                            palette.ribbon
-                                        } else if fav_hovered {
-                                            palette.text_primary
-                                        } else {
-                                            palette.text_muted
-                                        },
-                                        if note.favorite {
-                                            Icon::BookmarkRibbonFilled
-                                        } else {
-                                            Icon::BookmarkRibbon
-                                        },
-                                    );
 
-                                    if show_meta_cols {
-                                        let page_count = Self::notebook_page_count_from_map(
-                                            &self.lazy_notebook_metas,
-                                            note,
-                                        );
-                                        let page_str = if page_count == 1 {
-                                            lang.tr("hal.", "page")
+                                    if ui.clip_rect().expand(200.0).intersects(rect) {
+                                        let painter = ui.painter_at(rect);
+                                        let row_bg = if is_selected {
+                                            palette.bg_card_selected
+                                        } else if resp.hovered() {
+                                            palette.bg_card_hover
                                         } else {
-                                            lang.tr("hal.", "pages")
+                                            palette.bg_card
                                         };
-                                        let rel =
-                                            format_relative_time(note.updated_at, now_ms, lang);
-                                        let folder_txt = if note.folder_id.is_some() {
-                                            format!(
-                                                "{} · ",
-                                                folder_path_label(
-                                                    &self.library.folders,
-                                                    note.folder_id.as_deref(),
-                                                    lang.tr("Dokumen", "Docs"),
+                                        painter.rect_filled(rect, RADIUS_MD, row_bg);
+                                        if is_selected {
+                                            painter.rect_stroke(
+                                                rect,
+                                                RADIUS_MD,
+                                                Stroke::new(1.5_f32, palette.border_accent),
+                                                StrokeKind::Inside,
+                                            );
+                                        }
+                                        // Cover color strip at left edge
+                                        painter.rect_filled(
+                                            Rect::from_min_size(rect.min, Vec2::new(6.0, row_h)),
+                                            CornerRadius {
+                                                nw: 8,
+                                                ne: 0,
+                                                se: 0,
+                                                sw: 8,
+                                            },
+                                            note.cover_color.to_color32(),
+                                        );
+
+                                        let mut left_x = rect.left() + SPACE_LG;
+                                        if self.library_select_mode || is_selected {
+                                            let cb = Rect::from_center_size(
+                                                Pos2::new(left_x + 8.0, rect.center().y),
+                                                Vec2::splat(16.0),
+                                            );
+                                            painter.rect_filled(
+                                                cb,
+                                                RADIUS_SM,
+                                                if is_selected {
+                                                    palette.accent
+                                                } else {
+                                                    palette.btn_neutral_bg
+                                                },
+                                            );
+                                            painter.rect_stroke(
+                                                cb,
+                                                RADIUS_SM,
+                                                Stroke::new(1.0_f32, palette.border_strong),
+                                                StrokeKind::Outside,
+                                            );
+                                            if is_selected {
+                                                paint_icon(
+                                                    &painter,
+                                                    cb.center(),
+                                                    11.0,
+                                                    Color32::WHITE,
+                                                    Icon::Check,
+                                                );
+                                            }
+                                            left_x += 24.0;
+                                        }
+
+                                        let max_title_w = if show_meta_cols {
+                                            (row_w - 288.0).max(120.0)
+                                        } else {
+                                            (row_w - 96.0).max(80.0)
+                                        };
+                                        let title_font = FontId::proportional(TYPE_BODY);
+                                        let fitted_title = fit_title_to_width(
+                                            &painter,
+                                            &note.title,
+                                            &title_font,
+                                            palette.text_primary,
+                                            max_title_w,
+                                        );
+                                        if let Some(snip) = snippet {
+                                            painter.text(
+                                                Pos2::new(left_x, rect.top() + 12.0),
+                                                egui::Align2::LEFT_TOP,
+                                                fitted_title,
+                                                title_font,
+                                                palette.text_primary,
+                                            );
+                                            painter.text(
+                                                Pos2::new(left_x, rect.top() + 34.0),
+                                                egui::Align2::LEFT_TOP,
+                                                snip,
+                                                FontId::proportional(TYPE_META),
+                                                palette.accent_text,
+                                            );
+                                        } else {
+                                            painter.text(
+                                                Pos2::new(left_x, rect.center().y),
+                                                egui::Align2::LEFT_CENTER,
+                                                fitted_title,
+                                                title_font,
+                                                palette.text_primary,
+                                            );
+                                        }
+
+                                        paint_icon(
+                                            &painter,
+                                            fav_rect.center(),
+                                            15.0,
+                                            if note.favorite {
+                                                palette.ribbon
+                                            } else if fav_hovered {
+                                                palette.text_primary
+                                            } else {
+                                                palette.text_muted
+                                            },
+                                            if note.favorite {
+                                                Icon::BookmarkRibbonFilled
+                                            } else {
+                                                Icon::BookmarkRibbon
+                                            },
+                                        );
+
+                                        if show_meta_cols {
+                                            let page_count = Self::notebook_page_count_from_map(
+                                                &self.lazy_notebook_metas,
+                                                note,
+                                            );
+                                            let page_str = if page_count == 1 {
+                                                lang.tr("hal.", "page")
+                                            } else {
+                                                lang.tr("hal.", "pages")
+                                            };
+                                            let rel =
+                                                format_relative_time(note.updated_at, now_ms, lang);
+                                            let folder_txt = if note.folder_id.is_some() {
+                                                format!(
+                                                    "{} · ",
+                                                    folder_path_label(
+                                                        &self.library.folders,
+                                                        note.folder_id.as_deref(),
+                                                        lang.tr("Dokumen", "Docs"),
+                                                    )
                                                 )
-                                            )
-                                        } else {
-                                            String::new()
-                                        };
-                                        painter.text(
-                                            rect.right_center() - Vec2::new(48.0, 0.0),
-                                            egui::Align2::RIGHT_CENTER,
-                                            format!(
-                                                "{folder_txt}{page_count} {page_str} · {rel}",
-                                            ),
-                                            FontId::monospace(TYPE_META),
-                                            palette.text_muted,
-                                        );
+                                            } else {
+                                                String::new()
+                                            };
+                                            painter.text(
+                                                rect.right_center() - Vec2::new(48.0, 0.0),
+                                                egui::Align2::RIGHT_CENTER,
+                                                format!(
+                                                    "{folder_txt}{page_count} {page_str} · {rel}",
+                                                ),
+                                                FontId::monospace(TYPE_META),
+                                                palette.text_muted,
+                                            );
+                                        }
                                     }
 
                                     if resp.clicked() {

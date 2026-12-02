@@ -1,5 +1,45 @@
 const MAX_EXPR_DEPTH: usize = 64;
 
+/// Ekspresi matematika terkompilasi agar evaluasi berulang (mis. ratusan/ribuan titik plot)
+/// tidak mengulang normalisasi string atau tokenisasi di tiap sampel.
+#[derive(Clone, Debug)]
+pub struct CompiledMathExpr {
+    tokens: Vec<ExprTok>,
+}
+
+impl CompiledMathExpr {
+    pub fn compile(expr: &str) -> Option<Self> {
+        let normalized = preprocess_expr(expr);
+        if normalized.is_empty() {
+            return None;
+        }
+        let tokens = tokenize_expr(&normalized)?;
+        if tokens.is_empty() {
+            return None;
+        }
+        Some(Self { tokens })
+    }
+
+    #[inline]
+    pub fn eval_1d(&self, x: f64) -> Option<f64> {
+        self.eval_2d(x, 0.0)
+    }
+
+    pub fn eval_2d(&self, x: f64, y: f64) -> Option<f64> {
+        let mut parser = ExprParser {
+            tokens: &self.tokens,
+            pos: 0,
+            x,
+            y,
+        };
+        let val = parser.parse_add_sub(0)?;
+        if parser.pos < parser.tokens.len() || !val.is_finite() {
+            return None;
+        }
+        Some(val)
+    }
+}
+
 /// Mengevaluasi ekspresi matematika konstan tanpa variabel.
 pub fn eval_const_expr(expr: &str) -> Option<f64> {
     eval_math_expr(expr, 0.0)
@@ -14,25 +54,7 @@ pub fn eval_math_expr(expr: &str, x: f64) -> Option<f64> {
 
 /// Mengevaluasi ekspresi matematika PGFPlots/LaTeX dua variabel `(x, y)` (digunakan untuk grafik 3D `\addplot3`).
 pub fn eval_math_expr_2d(expr: &str, x: f64, y: f64) -> Option<f64> {
-    let normalized = preprocess_expr(expr);
-    if normalized.is_empty() {
-        return None;
-    }
-    let tokens = tokenize_expr(&normalized)?;
-    if tokens.is_empty() {
-        return None;
-    }
-    let mut parser = ExprParser {
-        tokens: &tokens,
-        pos: 0,
-        x,
-        y,
-    };
-    let val = parser.parse_add_sub(0)?;
-    if parser.pos < parser.tokens.len() || !val.is_finite() {
-        return None;
-    }
-    Some(val)
+    CompiledMathExpr::compile(expr)?.eval_2d(x, y)
 }
 
 fn preprocess_expr(raw: &str) -> String {
@@ -272,8 +294,9 @@ impl<'a> ExprParser<'a> {
         if depth > MAX_EXPR_DEPTH {
             return None;
         }
-        match self.peek()?.clone() {
+        match self.tokens.get(self.pos)? {
             ExprTok::Num(v) => {
+                let v = *v;
                 self.pos += 1;
                 Some(v)
             }
@@ -286,12 +309,16 @@ impl<'a> ExprParser<'a> {
                 self.pos += 1;
                 Some(v)
             }
-            ExprTok::Ident(name) => {
+            ExprTok::Ident(_) => {
+                let ident_pos = self.pos;
                 self.pos += 1;
                 if matches!(self.peek(), Some(ExprTok::LParen)) {
+                    let is_trig = matches!(
+                        self.tokens.get(ident_pos),
+                        Some(ExprTok::Ident(n)) if matches!(n.as_str(), "sin" | "cos" | "tan")
+                    );
                     self.pos += 1;
                     // Deteksi pola PGFPlots `sin(deg(arg))` / `cos(deg(arg))` / `tan(deg(arg))`
-                    let is_trig = matches!(name.as_str(), "sin" | "cos" | "tan");
                     let inner_deg = if is_trig
                         && matches!(self.peek(), Some(ExprTok::Ident(sub)) if sub == "deg")
                         && matches!(self.tokens.get(self.pos + 1), Some(ExprTok::LParen))
@@ -315,10 +342,18 @@ impl<'a> ExprParser<'a> {
                         return None;
                     }
                     self.pos += 1;
-                    let res = apply_func(&name, arg)?;
+                    let name = match self.tokens.get(ident_pos) {
+                        Some(ExprTok::Ident(n)) => n.as_str(),
+                        _ => return None,
+                    };
+                    let res = apply_func(name, arg)?;
                     res.is_finite().then_some(res)
                 } else {
-                    match name.as_str() {
+                    let name = match self.tokens.get(ident_pos) {
+                        Some(ExprTok::Ident(n)) => n.as_str(),
+                        _ => return None,
+                    };
+                    match name {
                         "x" | "t" => Some(self.x),
                         "y" => Some(self.y),
                         "pi" => Some(std::f64::consts::PI),

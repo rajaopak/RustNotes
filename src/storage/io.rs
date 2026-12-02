@@ -97,6 +97,107 @@ pub fn atomic_write_file(
     atomic_write_file_with_hook(target_path, content, backup_path, None)
 }
 
+/// Penulisan berkas JSON secara streaming & atomik menggunakan `BufWriter`, menghindari
+/// alokasi String besar di heap saat menyimpan dokumen tebal.
+pub fn atomic_write_json_with_hook<T: serde::Serialize>(
+    target_path: &Path,
+    value: &T,
+    backup_path: Option<&Path>,
+    pre_replace_hook: Option<&dyn Fn()>,
+) -> Result<(), String> {
+    if target_path.is_dir() {
+        return Err(format!(
+            "Target path {} is a directory",
+            target_path.display()
+        ));
+    }
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Failed to create parent directory {}: {e}",
+                parent.display()
+            )
+        })?;
+    }
+    let unique_id = uuid::Uuid::new_v4();
+    let temp_path = target_path.with_extension(format!("tmp.{}", unique_id));
+
+    let write_res = (|| -> Result<(), String> {
+        let file = fs::File::create(&temp_path).map_err(|e| {
+            format!(
+                "Failed to create temporary file {}: {e}",
+                temp_path.display()
+            )
+        })?;
+        let mut writer = std::io::BufWriter::with_capacity(64 * 1024, file);
+        serde_json::to_writer(&mut writer, value)
+            .map_err(|e| format!("Failed to serialize JSON to temporary file: {e}"))?;
+        writer
+            .flush()
+            .map_err(|e| format!("Failed to flush temporary file: {e}"))?;
+        writer
+            .into_inner()
+            .map_err(|e| format!("Failed to unwrap buffered writer: {e}"))?
+            .sync_all()
+            .map_err(|e| format!("Failed to sync temporary file: {e}"))?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&temp_path);
+        return Err(e);
+    }
+
+    if let Some(hook) = pre_replace_hook {
+        hook();
+    }
+
+    if let Some(prev) = backup_path
+        && target_path.exists()
+    {
+        let _ = fs::copy(target_path, prev);
+    }
+
+    let mut rename_success = false;
+    for _ in 0..5 {
+        if fs::rename(&temp_path, target_path).is_ok() {
+            rename_success = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    if !rename_success && target_path.exists() {
+        let rollback_path = target_path.with_extension(format!("rollback.{}", unique_id));
+        if fs::rename(target_path, &rollback_path).is_ok() {
+            let mut replaced = false;
+            for _ in 0..3 {
+                if fs::rename(&temp_path, target_path).is_ok() {
+                    replaced = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            if replaced {
+                let _ = fs::remove_file(&rollback_path);
+                rename_success = true;
+            } else {
+                let _ = fs::rename(&rollback_path, target_path);
+            }
+        }
+    }
+
+    if !rename_success {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!(
+            "Failed to atomically write to {}",
+            target_path.display()
+        ));
+    }
+
+    Ok(())
+}
+
 /// Penulisan berkas secara atomik dengan hook opsional yang dijalankan tepat setelah
 /// berkas temporer selesai ditulis dan di-sync, sesaat sebelum penggantian target.
 pub fn atomic_write_file_with_hook(

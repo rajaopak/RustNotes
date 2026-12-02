@@ -1,7 +1,9 @@
 use super::highlighter_renderer::{
     HighlighterCacheScope, active_highlighter_draft, build_highlighter_layer_shape,
 };
-use super::primitives::{draw_non_stroke_object, draw_paper_pattern};
+use super::primitives::{
+    draw_non_stroke_object, draw_paper_pattern, transform_page_mesh_to_screen,
+};
 use super::sampling::{
     PointerSamplePhase, PointerSource, RawPointerSample, RawScreenEvent, append_stroke_sample,
     collect_frame_pointer_batch,
@@ -83,6 +85,11 @@ pub fn render_zoom_window_canvas(
     // 3. Reserve Pass 1 slot for composited highlighters (underlay layer), then render Pass 2 Content Layer
     let hl_shape_idx = painter.add(egui::Shape::Noop);
 
+    let zw_origin_page = page_to_zw(Pos2::ZERO);
+    let ppp = ui.ctx().pixels_per_point().max(1.0);
+    let zw_aa_bucket = (scale * ppp * 4.0).round().clamp(1.0, 65535.0) as u32;
+    let zw_style_rev: u32 = ((state.smoothing_steps as u32) << 16) | zw_aa_bucket;
+
     for obj in &page.objects {
         match obj {
             DrawObject::Stroke {
@@ -90,30 +97,47 @@ pub fn render_zoom_window_canvas(
                 ..
             } => continue,
             DrawObject::Stroke {
+                id,
                 points,
                 color,
                 width,
                 is_highlighter: false,
                 style,
-                ..
             } => {
                 let b = object_bounds(obj);
                 if !b.intersects(target.expand(20.0)) {
                     continue;
                 }
-                let smoothed = smooth_stroke_points(points, state.smoothing_steps);
-                let stroke_w = width * scale;
-                let aa_px = (1.15 / ui.ctx().pixels_per_point().max(1.0)).clamp(0.6, 1.25);
-                let mesh = tessellate_stroke_styled_aa(
-                    &smoothed,
-                    stroke_w,
-                    color.to_color32(),
-                    false,
-                    *style,
-                    aa_px,
-                    page_to_zw,
-                );
-                painter.add(mesh);
+                let key = (id.clone(), zw_style_rev);
+                if !state.mesh_cache.contains_key(&key) {
+                    let smoothed = smooth_stroke_points(points, state.smoothing_steps);
+                    let aa_px = (1.15 / ppp).clamp(0.6, 1.25);
+                    let aa_page = aa_px / scale.max(0.05);
+                    let mesh = tessellate_stroke_styled_aa(
+                        &smoothed,
+                        *width,
+                        color.to_color32(),
+                        false,
+                        *style,
+                        aa_page,
+                        |p| p,
+                    );
+                    if state.mesh_cache.len() > 400 {
+                        let to_remove: Vec<_> =
+                            state.mesh_cache.keys().take(100).cloned().collect();
+                        for k in to_remove {
+                            state.mesh_cache.remove(&k);
+                        }
+                    }
+                    state.mesh_cache.insert(key.clone(), mesh);
+                }
+                if let Some(page_mesh) = state.mesh_cache.get(&key) {
+                    painter.add(transform_page_mesh_to_screen(
+                        page_mesh,
+                        zw_origin_page,
+                        scale,
+                    ));
+                }
             }
             other => {
                 let b = object_bounds(obj);

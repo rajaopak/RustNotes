@@ -1,8 +1,24 @@
-use super::io::{atomic_write_file_with_hook, rotate_notebook_backups};
-use crate::model::{CURRENT_NOTEBOOK_SCHEMA_VERSION, Notebook};
+use super::io::{atomic_write_json_with_hook, rotate_notebook_backups};
+use crate::model::{CURRENT_NOTEBOOK_SCHEMA_VERSION, ColorData, Notebook, OutlineItem, Page};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
+
+#[derive(Serialize)]
+struct NotebookSaveRef<'a> {
+    schema_version: u32,
+    id: &'a str,
+    title: &'a str,
+    cover_color: &'a ColorData,
+    pages: &'a [Page],
+    folder_id: &'a Option<String>,
+    outline: &'a [OutlineItem],
+    trashed: bool,
+    favorite: bool,
+    created_at: i64,
+    updated_at: i64,
+}
 
 pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), String> {
     if notebook.schema_version > CURRENT_NOTEBOOK_SCHEMA_VERSION {
@@ -12,11 +28,19 @@ pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), Strin
         ));
     }
 
-    let mut nb_to_save = notebook.clone();
-    nb_to_save.schema_version = CURRENT_NOTEBOOK_SCHEMA_VERSION;
-
-    let content = serde_json::to_string_pretty(&nb_to_save)
-        .map_err(|e| format!("Failed to serialize notebook {}: {e}", notebook.id))?;
+    let nb_ref = NotebookSaveRef {
+        schema_version: CURRENT_NOTEBOOK_SCHEMA_VERSION,
+        id: &notebook.id,
+        title: &notebook.title,
+        cover_color: &notebook.cover_color,
+        pages: &notebook.pages,
+        folder_id: &notebook.folder_id,
+        outline: &notebook.outline,
+        trashed: notebook.trashed,
+        favorite: notebook.favorite,
+        created_at: notebook.created_at,
+        updated_at: notebook.updated_at,
+    };
 
     let nb_dir = dir.join("notebooks").join(&notebook.id);
     fs::create_dir_all(&nb_dir).map_err(|e| {
@@ -29,20 +53,15 @@ pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), Strin
         .map_err(|e| format!("Failed to create notebook assets directory: {e}"))?;
 
     let target_path = nb_dir.join("notebook.json");
-    let previous_path = nb_dir.join("notebook.previous.json");
 
-    // Rotasi backup 3 generasi hanya dijalankan setelah serialisasi dan penulisan
+    // Rotasi backup 3 generasi hanya dijalankan setelah serialisasi streaming & penulisan
     // berkas temporer berhasil, sehingga kegagalan save tidak menggeser histori backup valid.
+    // `rotate_notebook_backups` juga menulis `notebook.previous.json`.
     let rotate_hook = || {
         rotate_notebook_backups(&nb_dir, 3);
     };
 
-    atomic_write_file_with_hook(
-        &target_path,
-        &content,
-        Some(&previous_path),
-        Some(&rotate_hook),
-    )
+    atomic_write_json_with_hook(&target_path, &nb_ref, None, Some(&rotate_hook))
 }
 
 pub fn load_notebook_from_dir(dir: &Path, notebook_id: &str) -> Result<Notebook, String> {

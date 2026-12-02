@@ -86,7 +86,7 @@ pub fn equation_approx_size(latex: &str, font_size: f32, scale: f32) -> (f32, f3
         1.0
     };
     let eff_font = font_size * eff_scale;
-    let layout = super::math::MathLayout::compute_scaled(latex, font_size, eff_scale);
+    let layout = super::math::MathLayout::compute_scaled_cached(latex, font_size, eff_scale);
     (
         layout.width.max(20.0 * eff_scale),
         layout.height.max(eff_font.max(4.0)),

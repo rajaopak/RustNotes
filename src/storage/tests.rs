@@ -1548,3 +1548,31 @@ fn test_export_png_and_svg_latex_3d_graph_and_scaled_data_graph() {
         "Rendered PNG of 3D surface and scaled bar graph must emit rich pixels, got {non_white}"
     );
 }
+
+#[test]
+fn test_streaming_save_notebook_roundtrip_and_previous_backup() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+
+    let mut nb = Notebook::new("Streaming NB", PageTemplate::Ruled, Color32::DARK_BLUE);
+    let id = nb.id.clone();
+    save_notebook_to_dir(dir, &nb).unwrap();
+
+    nb.title = "Streaming NB Updated".to_string();
+    nb.insert_page(1, PageTemplate::Grid, 595.0, 842.0);
+    save_notebook_to_dir(dir, &nb).unwrap();
+
+    let loaded = load_notebook_from_dir(dir, &id).unwrap();
+    assert_eq!(loaded.title, "Streaming NB Updated");
+    assert_eq!(loaded.pages.len(), 2);
+
+    let nb_dir = dir.join("notebooks").join(&id);
+    assert!(nb_dir.join("notebook.previous.json").exists());
+    assert!(nb_dir.join("notebook.bak.1.json").exists());
+    let prev: Notebook = serde_json::from_str(
+        &std::fs::read_to_string(nb_dir.join("notebook.previous.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(prev.title, "Streaming NB");
+    assert_eq!(prev.pages.len(), 1);
+}

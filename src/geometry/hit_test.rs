@@ -490,10 +490,13 @@ pub fn object_in_lasso_with_prepared_polygon(
         return false;
     }
 
-    // 1. Jika salah satu simpul poligon lasso berada di dalam atau menyentuh geometri objek
-    if polygon
-        .iter()
-        .any(|&lp| hit_test_object_with_context(obj, lp, 0.0, all_objects))
+    // 1. Jika salah satu simpul poligon lasso berada di dalam atau menyentuh geometri objek.
+    // Untuk `DrawObject::Stroke`, pemeriksaan titik-vs-kapsul dilakukan sekali pada langkah 4
+    // agar `stroke_visual_samples` tidak dihitung berulang per simpul poligon.
+    if !matches!(obj, DrawObject::Stroke { .. })
+        && polygon
+            .iter()
+            .any(|&lp| hit_test_object_with_context(obj, lp, 0.0, all_objects))
     {
         return true;
     }
@@ -544,6 +547,21 @@ pub fn object_in_lasso_with_prepared_polygon(
     {
         let samples = stroke_visual_samples(points);
         for slice in [&samples[..], points.as_slice()] {
+            if slice.len() == 1 {
+                let c = slice[0].to_pos2();
+                let r = stroke_radius_at_pressure(*width, slice[0].pressure, *is_highlighter);
+                if polygon.iter().any(|&p| (p.distance(c) - r) <= 0.0) {
+                    return true;
+                }
+                for j in 0..polygon.len() {
+                    let l1 = polygon[j];
+                    let l2 = polygon[(j + 1) % polygon.len()];
+                    if point_to_segment_dist(c, l1, l2) <= r {
+                        return true;
+                    }
+                }
+                continue;
+            }
             for p in polygon {
                 for i in 1..slice.len() {
                     let a = slice[i - 1].to_pos2();
