@@ -21,6 +21,11 @@ impl RustNotesApp {
             None => return,
         };
 
+        if !self.ensure_notebook_loaded(&notebook_id) {
+            self.active_notebook_id = None;
+            return;
+        }
+
         let nb_idx = match self
             .library
             .notebooks

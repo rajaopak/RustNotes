@@ -711,13 +711,13 @@ fn test_render_shape_variants_and_connector_primitives() {
             fill: Some(ColorData::from(Color32::LIGHT_BLUE)),
             rotation: 0.1,
             corner_radius: 8.0,
-            label: Some(ShapeLabel {
+            label: Some(Box::new(ShapeLabel {
                 text: "Process Step 1".to_string(),
                 font_size: 14.0,
                 color: ColorData::from(Color32::BLACK),
                 alignment: TextAlign::Center,
                 vertical_alignment: VerticalAlign::Middle,
-            }),
+            })),
             locked: false,
             curve_points: Vec::new(),
         };

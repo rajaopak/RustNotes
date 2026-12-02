@@ -708,7 +708,7 @@ pub enum DrawObject {
         #[serde(default)]
         corner_radius: f32,
         #[serde(default)]
-        label: Option<ShapeLabel>,
+        label: Option<Box<ShapeLabel>>,
         #[serde(default)]
         locked: bool,
         #[serde(default)]
@@ -980,10 +980,11 @@ impl Page {
         }
     }
 
-    pub fn effective_background(&self) -> PageBackground {
-        self.background
-            .clone()
-            .unwrap_or(PageBackground::Template(self.template))
+    pub fn effective_background(&self) -> std::borrow::Cow<'_, PageBackground> {
+        match &self.background {
+            Some(bg) => std::borrow::Cow::Borrowed(bg),
+            None => std::borrow::Cow::Owned(PageBackground::Template(self.template)),
+        }
     }
 
     pub fn new_preset(
@@ -1155,6 +1156,23 @@ impl Notebook {
     ) -> Self {
         let (w, h) = preset.dimensions(orientation);
         Self::new_with_size(title, template, cover_color, w, h)
+    }
+
+    /// Membangun stub ringan dari metadata indeks tanpa memuat daftar halaman ke memori.
+    pub fn from_meta_stub(meta: &NotebookMeta) -> Self {
+        Self {
+            schema_version: CURRENT_NOTEBOOK_SCHEMA_VERSION,
+            id: meta.id.clone(),
+            title: meta.title.clone(),
+            cover_color: meta.cover_color.clone(),
+            pages: Vec::new(),
+            folder_id: meta.folder_id.clone(),
+            outline: Vec::new(),
+            trashed: meta.trashed,
+            favorite: meta.favorite,
+            created_at: meta.created_at,
+            updated_at: meta.updated_at,
+        }
     }
 
     pub fn duplicate_page(&mut self, page_idx: usize) -> Option<usize> {
@@ -1366,6 +1384,8 @@ pub struct NotebookMeta {
     pub title: String,
     pub cover_color: ColorData,
     pub page_count: usize,
+    #[serde(default)]
+    pub has_pdf_pages: bool,
     pub folder_id: Option<String>,
     pub trashed: bool,
     pub favorite: bool,
@@ -1375,11 +1395,16 @@ pub struct NotebookMeta {
 
 impl NotebookMeta {
     pub fn from_notebook(nb: &Notebook) -> Self {
+        let has_pdf_pages = nb
+            .pages
+            .iter()
+            .any(|p| matches!(p.background, Some(PageBackground::Pdf { .. })));
         Self {
             id: nb.id.clone(),
             title: nb.title.clone(),
             cover_color: nb.cover_color.clone(),
             page_count: nb.pages.len(),
+            has_pdf_pages,
             folder_id: nb.folder_id.clone(),
             trashed: nb.trashed,
             favorite: nb.favorite,
@@ -2067,7 +2092,7 @@ mod tests {
             }),
             rotation: 0.5,
             corner_radius: 8.0,
-            label: Some(ShapeLabel {
+            label: Some(Box::new(ShapeLabel {
                 text: "Node A".to_string(),
                 font_size: 14.0,
                 color: ColorData {
@@ -2078,7 +2103,7 @@ mod tests {
                 },
                 alignment: TextAlign::Center,
                 vertical_alignment: VerticalAlign::Middle,
-            }),
+            })),
             locked: true,
             curve_points: Vec::new(),
         };
@@ -2086,6 +2111,38 @@ mod tests {
         let json = serde_json::to_string(&obj).expect("serialize");
         let decoded: DrawObject = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(obj, decoded);
+    }
+
+    #[test]
+    fn test_draw_object_compacted_size_and_shape_label_roundtrip() {
+        assert!(
+            std::mem::size_of::<DrawObject>() <= 128,
+            "DrawObject size {} exceeded 128-byte target",
+            std::mem::size_of::<DrawObject>()
+        );
+        let legacy_json = r#"{
+            "type": "Shape",
+            "id": "s-legacy",
+            "shape_type": "Rectangle",
+            "x": 10.0,
+            "y": 20.0,
+            "width": 100.0,
+            "height": 50.0,
+            "color": {"r": 0, "g": 0, "b": 0, "a": 255},
+            "stroke_width": 2.0,
+            "fill": null,
+            "label": {
+                "text": "Legacy Node",
+                "font_size": 14.0,
+                "color": {"r": 0, "g": 0, "b": 0, "a": 255}
+            }
+        }"#;
+        let decoded: DrawObject = serde_json::from_str(legacy_json).expect("decode legacy label");
+        if let DrawObject::Shape { label, .. } = decoded {
+            assert_eq!(label.unwrap().text, "Legacy Node");
+        } else {
+            panic!("expected Shape");
+        }
     }
 
     #[test]
@@ -2428,8 +2485,8 @@ mod tests {
         let decoded: Page = serde_json::from_str(&json).expect("deserialize page");
         assert_eq!(page, decoded);
         assert_eq!(
-            decoded.effective_background(),
-            PageBackground::Pdf {
+            decoded.effective_background().as_ref(),
+            &PageBackground::Pdf {
                 asset_id: "doc-sample.pdf".to_string(),
                 page_index: 3,
             }

@@ -21,7 +21,7 @@ pub use state::*;
 pub use theme::*;
 pub use types::*;
 
-use crate::storage::{LoadStatus, app_storage_dir, save_notebook_to_dir};
+use crate::storage::LoadStatus;
 use eframe::egui::{self, Align, Layout, Margin, RichText, Stroke, Vec2};
 use std::time::Instant;
 
@@ -65,7 +65,6 @@ impl eframe::App for RustNotesApp {
         // Fase 6: Debounced per-notebook save (1.5 detik setelah modifikasi terakhir)
         if !self.dirty_notebooks.is_empty() && !self.is_read_only {
             let debounce = std::time::Duration::from_millis(1500);
-            let storage_dir = app_storage_dir();
             let now = Instant::now();
             let ready_to_save: Vec<String> = self
                 .dirty_notebooks
@@ -81,8 +80,14 @@ impl eframe::App for RustNotesApp {
 
             let mut any_saved = false;
             for nb_id in &ready_to_save {
-                if let Some(nb) = self.library.notebooks.iter().find(|n| &n.id == nb_id) {
-                    match save_notebook_to_dir(&storage_dir, nb) {
+                let nb_title = self
+                    .library
+                    .notebooks
+                    .iter()
+                    .find(|n| &n.id == nb_id)
+                    .map(|n| n.title.clone());
+                if let Some(title) = nb_title {
+                    match self.save_notebook_entry_to_dir(nb_id) {
                         Ok(()) => {
                             self.dirty_notebooks.remove(nb_id);
                             self.last_modified.remove(nb_id);
@@ -90,7 +95,6 @@ impl eframe::App for RustNotesApp {
                         }
                         Err(e) => {
                             eprintln!("[Storage] Debounced save failed for {nb_id}: {e}");
-                            let title = nb.title.clone();
                             let msg = self
                                 .settings
                                 .language
@@ -113,7 +117,8 @@ impl eframe::App for RustNotesApp {
 
             // Juga perbarui index jika ada yang berubah
             if any_saved {
-                self.sync_library_index();
+                let storage_dir = self.storage_dir.clone();
+                self.sync_library_index_to_dir(&storage_dir);
             }
 
             // Minta repaint tepat saat deadline debounce notebook paling awal tercapai

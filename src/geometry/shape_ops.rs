@@ -126,13 +126,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 24.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Mulai (Start)".to_string(),
                     font_size: 15.0,
                     color: dark_navy.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -160,13 +160,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 6.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Proses Data Input".to_string(),
                     font_size: 15.0,
                     color: dark_navy.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -194,13 +194,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 0.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Valid?".to_string(),
                     font_size: 15.0,
                     color: dark_navy.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -228,13 +228,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 24.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Selesai (End)".to_string(),
                     font_size: 15.0,
                     color: dark_navy,
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -317,13 +317,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 16.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Gagasan Utama".to_string(),
                     font_size: 16.0,
                     color: dark_navy.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -407,13 +407,13 @@ pub fn generate_diagram_starter(
                     fill: Some(fill_col),
                     rotation: 0.0,
                     corner_radius: 10.0,
-                    label: Some(ShapeLabel {
+                    label: Some(Box::new(ShapeLabel {
                         text: text.to_string(),
                         font_size: 14.0,
                         color: dark_navy.clone(),
                         alignment: crate::model::TextAlign::Center,
                         vertical_alignment: crate::model::VerticalAlign::Middle,
-                    }),
+                    })),
                     locked: false,
                     curve_points: Vec::new(),
                 });
@@ -464,13 +464,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 8.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Presentation Tier\n(Web & Mobile Apps)".to_string(),
                     font_size: 14.0,
                     color: dark_navy.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -498,13 +498,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 8.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Application Logic Tier\n(REST API & Microservices)".to_string(),
                     font_size: 14.0,
                     color: dark_navy.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });
@@ -532,13 +532,13 @@ pub fn generate_diagram_starter(
                 }),
                 rotation: 0.0,
                 corner_radius: 8.0,
-                label: Some(ShapeLabel {
+                label: Some(Box::new(ShapeLabel {
                     text: "Data Storage Tier\n(PostgreSQL / Redis Cache)".to_string(),
                     font_size: 14.0,
                     color: dark_navy,
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                }),
+                })),
                 locked: false,
                 curve_points: Vec::new(),
             });

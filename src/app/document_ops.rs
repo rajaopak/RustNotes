@@ -3,8 +3,8 @@ use super::types::{AddPagePosition, ViewMode};
 use crate::canvas::ActiveTool;
 use crate::model::{Notebook, PageOrientation, PageTemplate, PaperSizePreset};
 use crate::storage::{
-    app_storage_dir, import_pdf_to_pages, save_asset_to_notebook, save_library_index_to_dir,
-    save_notebook_to_dir,
+    app_storage_dir, import_pdf_to_pages, load_notebook_from_dir, save_asset_to_notebook,
+    save_library_index_to_dir, save_notebook_to_dir,
 };
 use eframe::egui::{Color32, Pos2, Vec2};
 use std::time::Instant;
@@ -207,6 +207,130 @@ impl RustNotesApp {
         self.canvas_state.zoom = clamped_zoom;
     }
 
+    pub(crate) const MAX_DOC_UNDO_DEPTH: usize = 20;
+
+    pub(crate) fn is_notebook_loaded(&self, nb_id: &str) -> bool {
+        !self.lazy_notebook_metas.contains_key(nb_id)
+    }
+
+    pub(crate) fn notebook_page_count_from_map(
+        lazy_metas: &std::collections::HashMap<String, crate::model::NotebookMeta>,
+        nb: &Notebook,
+    ) -> usize {
+        lazy_metas
+            .get(&nb.id)
+            .map(|m| m.page_count)
+            .unwrap_or(nb.pages.len())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn notebook_page_count(&self, nb: &Notebook) -> usize {
+        Self::notebook_page_count_from_map(&self.lazy_notebook_metas, nb)
+    }
+
+    pub(crate) fn notebook_has_pdf_pages(&self, nb: &Notebook) -> bool {
+        self.lazy_notebook_metas
+            .get(&nb.id)
+            .map(|m| m.has_pdf_pages)
+            .unwrap_or_else(|| crate::app::library_layout::notebook_has_pdf_pages(nb))
+    }
+
+    /// Memuat isi halaman notebook secara lazy dari disk jika belum dimuat ke memori.
+    pub(crate) fn ensure_notebook_loaded(&mut self, nb_id: &str) -> bool {
+        if !self.lazy_notebook_metas.contains_key(nb_id) {
+            return true;
+        }
+        match load_notebook_from_dir(&self.storage_dir, nb_id) {
+            Ok(mut loaded) => {
+                if let Some(slot) = self.library.notebooks.iter_mut().find(|n| n.id == nb_id) {
+                    loaded.title = slot.title.clone();
+                    loaded.cover_color = slot.cover_color.clone();
+                    loaded.folder_id = slot.folder_id.clone();
+                    loaded.trashed = slot.trashed;
+                    loaded.favorite = slot.favorite;
+                    loaded.updated_at = loaded.updated_at.max(slot.updated_at);
+                    *slot = loaded;
+                } else {
+                    self.library.notebooks.push(loaded);
+                }
+                self.lazy_notebook_metas.remove(nb_id);
+                true
+            }
+            Err(_) => {
+                if let Some(meta) = self.lazy_notebook_metas.remove(nb_id)
+                    && !self.unloaded_notebook_metas.iter().any(|m| m.id == meta.id)
+                {
+                    self.unloaded_notebook_metas.push(meta);
+                }
+                self.library.notebooks.retain(|n| n.id != nb_id);
+                self.open_notebook_ids.retain(|id| id != nb_id);
+                if self.active_notebook_id.as_deref() == Some(nb_id) {
+                    self.active_notebook_id = None;
+                }
+                let lang = self.settings.language;
+                self.set_toast_warning(lang.tr(
+                    "Catatan gagal dimuat (metadata tetap dipertahankan)",
+                    "Notebook failed to load (metadata preserved)",
+                ));
+                false
+            }
+        }
+    }
+
+    /// Melepas data halaman & undo notebook non-dirty dari RAM ketika ditutup / kembali ke library.
+    pub(crate) fn unload_notebook(&mut self, nb_id: &str) {
+        if self.dirty_notebooks.contains(nb_id)
+            || self.active_notebook_id.as_deref() == Some(nb_id)
+            || self.lazy_notebook_metas.contains_key(nb_id)
+        {
+            return;
+        }
+        let mut page_ids = Vec::new();
+        let mut meta_opt = None;
+        if let Some(nb) = self.library.notebooks.iter_mut().find(|n| n.id == nb_id) {
+            meta_opt = Some(crate::model::NotebookMeta::from_notebook(nb));
+            page_ids = nb.pages.iter().map(|p| p.id.clone()).collect();
+            nb.pages = Vec::new();
+            nb.outline = Vec::new();
+        }
+        if let Some(meta) = meta_opt {
+            self.canvas_state.purge_pages_undo(&page_ids);
+            self.doc_undo_stacks.remove(nb_id);
+            self.doc_redo_stacks.remove(nb_id);
+            self.lazy_notebook_metas.insert(nb_id.to_string(), meta);
+        }
+    }
+
+    /// Menyimpan notebook ke disk dengan pengaman agar stub lazy tidak pernah menimpa isi halaman.
+    pub(crate) fn save_notebook_entry_to_dir(&mut self, notebook_id: &str) -> Result<(), String> {
+        let Some(stub) = self
+            .library
+            .notebooks
+            .iter()
+            .find(|n| n.id == notebook_id)
+            .cloned()
+        else {
+            return Ok(());
+        };
+        if self.lazy_notebook_metas.contains_key(notebook_id) {
+            let mut disk_nb = load_notebook_from_dir(&self.storage_dir, notebook_id)?;
+            disk_nb.title = stub.title;
+            disk_nb.cover_color = stub.cover_color;
+            disk_nb.folder_id = stub.folder_id;
+            disk_nb.trashed = stub.trashed;
+            disk_nb.favorite = stub.favorite;
+            disk_nb.updated_at = disk_nb.updated_at.max(stub.updated_at);
+            save_notebook_to_dir(&self.storage_dir, &disk_nb)?;
+            self.lazy_notebook_metas.insert(
+                notebook_id.to_string(),
+                crate::model::NotebookMeta::from_notebook(&disk_nb),
+            );
+            Ok(())
+        } else {
+            save_notebook_to_dir(&self.storage_dir, &stub)
+        }
+    }
+
     /// Fase 6: Tandai notebook sebagai perlu disimpan (debounced).
     pub(crate) fn mark_dirty(&mut self, notebook_id: &str) {
         if self.is_read_only {
@@ -222,23 +346,27 @@ impl RustNotesApp {
         if self.is_read_only {
             return false;
         }
-        let storage_dir = app_storage_dir();
-        if let Some(nb) = self.library.notebooks.iter().find(|n| n.id == notebook_id) {
-            let result = save_notebook_to_dir(&storage_dir, nb);
-            if let Err(e) = result {
-                eprintln!("[Storage] Force-save failed for {notebook_id}: {e}");
-                let lang = self.settings.language;
-                self.set_toast_error(format!(
-                    "{} '{}' ({e})",
-                    lang.tr("Gagal menyimpan catatan", "Failed to save notebook"),
-                    nb.title
-                ));
-                return false;
-            }
+        let nb_title = self
+            .library
+            .notebooks
+            .iter()
+            .find(|n| n.id == notebook_id)
+            .map(|n| n.title.clone());
+        if let Some(title) = nb_title
+            && let Err(e) = self.save_notebook_entry_to_dir(notebook_id)
+        {
+            eprintln!("[Storage] Force-save failed for {notebook_id}: {e}");
+            let lang = self.settings.language;
+            self.set_toast_error(format!(
+                "{} '{title}' ({e})",
+                lang.tr("Gagal menyimpan catatan", "Failed to save notebook"),
+            ));
+            return false;
         }
         self.dirty_notebooks.remove(notebook_id);
         self.last_modified.remove(notebook_id);
-        self.sync_library_index();
+        let storage_dir = self.storage_dir.clone();
+        self.sync_library_index_to_dir(&storage_dir);
         true
     }
 
@@ -255,7 +383,7 @@ impl RustNotesApp {
 
     /// Fase 6: Sinkronkan library_index.json dari state library saat ini.
     pub(crate) fn sync_library_index(&self) {
-        self.sync_library_index_to_dir(&app_storage_dir());
+        self.sync_library_index_to_dir(&self.storage_dir);
     }
 
     pub(crate) fn sync_library_index_to_dir(&self, storage_dir: &std::path::Path) {
@@ -266,11 +394,14 @@ impl RustNotesApp {
         let mut seen_ids = std::collections::HashSet::new();
         for nb in &self.library.notebooks {
             seen_ids.insert(nb.id.clone());
-            index
-                .notebooks
-                .push(crate::model::NotebookMeta::from_notebook(nb));
+            let mut meta = crate::model::NotebookMeta::from_notebook(nb);
+            if let Some(lazy_meta) = self.lazy_notebook_metas.get(&nb.id) {
+                meta.page_count = lazy_meta.page_count;
+                meta.has_pdf_pages = lazy_meta.has_pdf_pages;
+            }
+            index.notebooks.push(meta);
         }
-        // Pertahankan metadata notebook yang gagal dimuat saat startup agar tidak terhapus
+        // Pertahankan metadata notebook yang gagal dimuat agar tidak terhapus
         for meta in &self.unloaded_notebook_metas {
             if seen_ids.insert(meta.id.clone()) {
                 index.notebooks.push(meta.clone());
@@ -346,6 +477,7 @@ impl RustNotesApp {
         self.doc_undo_stacks.clear();
         self.doc_redo_stacks.clear();
         self.unloaded_notebook_metas.clear();
+        self.lazy_notebook_metas.clear();
         self.canvas_state.selected_ids.clear();
         self.canvas_state.release_editor_caches();
         self.library = lib;
@@ -408,6 +540,7 @@ impl RustNotesApp {
         }
         self.dirty_notebooks.remove(nb_id);
         self.last_modified.remove(nb_id);
+        self.lazy_notebook_metas.remove(nb_id);
         self.doc_undo_stacks.remove(nb_id);
         self.doc_redo_stacks.remove(nb_id);
         self.canvas_state.purge_pages_undo(&deleted_page_ids);
@@ -496,7 +629,7 @@ impl RustNotesApp {
             let pages = nb.pages.clone();
             let cur_idx = self.current_page_index;
             let stack = self.doc_undo_stacks.entry(nb_id.clone()).or_default();
-            if stack.len() >= 50 {
+            if stack.len() >= Self::MAX_DOC_UNDO_DEPTH {
                 stack.remove(0);
             }
             stack.push((pages, cur_idx));
@@ -512,6 +645,9 @@ impl RustNotesApp {
             let current_pages = nb.pages.clone();
             let current_idx = self.current_page_index;
             let redo_stack = self.doc_redo_stacks.entry(nb_id.to_string()).or_default();
+            if redo_stack.len() >= Self::MAX_DOC_UNDO_DEPTH {
+                redo_stack.remove(0);
+            }
             redo_stack.push((current_pages, current_idx));
 
             nb.pages = prev_pages;
@@ -531,6 +667,9 @@ impl RustNotesApp {
             let current_pages = nb.pages.clone();
             let current_idx = self.current_page_index;
             let undo_stack = self.doc_undo_stacks.entry(nb_id.to_string()).or_default();
+            if undo_stack.len() >= Self::MAX_DOC_UNDO_DEPTH {
+                undo_stack.remove(0);
+            }
             undo_stack.push((current_pages, current_idx));
 
             nb.pages = next_pages;
@@ -1061,7 +1200,14 @@ mod tests {
             .push(crate::model::NotebookMeta::from_notebook(&nb_fail));
         save_library_index_to_dir(dir, &index).unwrap();
 
-        let app = RustNotesApp::load_from_dir(dir);
+        let mut app = RustNotesApp::load_from_dir(dir);
+        assert_eq!(app.library.notebooks.len(), 2);
+        assert!(!app.is_notebook_loaded(&nb_ok_id));
+        assert!(!app.is_notebook_loaded(&nb_fail_id));
+
+        assert!(app.ensure_notebook_loaded(&nb_ok_id));
+        assert!(app.is_notebook_loaded(&nb_ok_id));
+        assert!(!app.ensure_notebook_loaded(&nb_fail_id));
         assert_eq!(app.library.notebooks.len(), 1);
         assert_eq!(app.library.notebooks[0].id, nb_ok_id);
         assert_eq!(app.unloaded_notebook_metas.len(), 1);
@@ -1082,6 +1228,97 @@ mod tests {
             .find(|m| m.id == nb_fail_id)
             .expect("failed notebook metadata must be preserved in library_index.json");
         assert_eq!(preserved.folder_id.as_deref(), Some("folder-b"));
+    }
+
+    #[test]
+    fn test_lazy_notebook_load_unload_and_metadata_save_preserves_pages() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+
+        let mut nb = Notebook::new("Big Study Notes", PageTemplate::Ruled, Color32::DARK_BLUE);
+        nb.insert_page(1, PageTemplate::Grid, 595.0, 842.0);
+        let nb_id = nb.id.clone();
+        save_notebook_to_dir(dir, &nb).unwrap();
+
+        let mut index = crate::model::LibraryIndex::default();
+        index
+            .notebooks
+            .push(crate::model::NotebookMeta::from_notebook(&nb));
+        save_library_index_to_dir(dir, &index).unwrap();
+
+        // 1. Startup harus lazy (pages kosong di memori) namun page_count tetap 2
+        let mut app = RustNotesApp::load_from_dir(dir);
+        assert!(!app.is_notebook_loaded(&nb_id));
+        assert_eq!(app.library.notebooks[0].pages.len(), 0);
+        assert_eq!(app.notebook_page_count(&app.library.notebooks[0]), 2);
+
+        // 2. Edit metadata & force_save saat masih unloaded TIDAK boleh menimpa halaman di disk
+        app.library.notebooks[0].title = "Renamed Study Notes".to_string();
+        app.library.notebooks[0].favorite = true;
+        app.mark_dirty(&nb_id);
+        assert!(app.force_save_notebook(&nb_id));
+        assert!(!app.is_notebook_loaded(&nb_id));
+
+        let on_disk = load_notebook_from_dir(dir, &nb_id).unwrap();
+        assert_eq!(on_disk.title, "Renamed Study Notes");
+        assert!(on_disk.favorite);
+        assert_eq!(on_disk.pages.len(), 2);
+
+        // 3. ensure_notebook_loaded memuat halaman, unload_notebook melepas halaman + undo kembali
+        assert!(app.ensure_notebook_loaded(&nb_id));
+        assert!(app.is_notebook_loaded(&nb_id));
+        assert_eq!(app.library.notebooks[0].pages.len(), 2);
+
+        app.push_doc_undo(0);
+        assert_eq!(app.doc_undo_stacks.get(&nb_id).unwrap().len(), 1);
+        app.unload_notebook(&nb_id);
+        assert!(!app.is_notebook_loaded(&nb_id));
+        assert!(app.library.notebooks[0].pages.is_empty());
+        assert!(!app.doc_undo_stacks.contains_key(&nb_id));
+    }
+
+    #[test]
+    fn test_doc_and_canvas_undo_caps_enforced() {
+        let mut app = RustNotesApp::default();
+        let nb = Notebook::new("Undo Cap NB", PageTemplate::Blank, Color32::WHITE);
+        let nb_id = nb.id.clone();
+        app.library.notebooks.push(nb);
+
+        for _ in 0..(RustNotesApp::MAX_DOC_UNDO_DEPTH + 10) {
+            app.push_doc_undo(0);
+        }
+        assert_eq!(
+            app.doc_undo_stacks.get(&nb_id).unwrap().len(),
+            RustNotesApp::MAX_DOC_UNDO_DEPTH
+        );
+
+        let mut state = crate::canvas::CanvasState::default();
+        let mut pages = Vec::new();
+        for i in 0..(crate::canvas::CanvasState::MAX_UNDO_PAGES + 2) {
+            let mut p = crate::model::Page::new(PageTemplate::Blank);
+            p.id = format!("p-{i}");
+            p.objects.push(crate::model::DrawObject::Text {
+                id: format!("t-{i}"),
+                x: 10.0,
+                y: 10.0,
+                text: "x".into(),
+                font_size: 12.0,
+                color: crate::model::ColorData {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 255,
+                },
+                rotation: 0.0,
+                font_family: crate::model::FontFamilyPreset::SansSerif,
+                bold: false,
+                italic: false,
+                alignment: crate::model::TextAlign::Left,
+            });
+            state.push_undo(&p.id, &p.objects);
+            pages.push(p);
+        }
+        assert!(state.undo_stacks.len() <= crate::canvas::CanvasState::MAX_UNDO_PAGES);
     }
 
     #[test]

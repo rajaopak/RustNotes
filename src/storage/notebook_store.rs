@@ -288,17 +288,17 @@ pub fn validate_notebook_assets(dir: &Path, notebook: &Notebook) -> Vec<String> 
 
     for page in &notebook.pages {
         // Cek background
-        match page.effective_background() {
+        match page.effective_background().as_ref() {
             crate::model::PageBackground::Image { asset_id }
             | crate::model::PageBackground::Pdf { asset_id, .. }
                 if checked.insert(asset_id.clone()) =>
             {
-                if sanitize_path_component(&asset_id).is_err() {
-                    missing.push(asset_id);
+                if sanitize_path_component(asset_id).is_err() {
+                    missing.push(asset_id.clone());
                 } else {
-                    let asset_path = assets_dir.join(&asset_id);
+                    let asset_path = assets_dir.join(asset_id);
                     if !asset_path.exists() {
-                        missing.push(asset_id);
+                        missing.push(asset_id.clone());
                     }
                 }
             }

@@ -3,8 +3,9 @@ use super::icons::{
     Icon, icon_button, icon_text_button, paint_empty_state_illustration, paint_icon,
 };
 use super::library_layout::{
-    can_move_folder_into, compute_folder_grid, compute_responsive_grid, folder_breadcrumb_chain,
-    folder_path_label, format_relative_time, notebook_has_pdf_pages, sort_notebook_items,
+    can_move_folder_into, cmp_ascii_case_insensitive, compute_folder_grid, compute_responsive_grid,
+    folder_breadcrumb_chain, folder_path_label, format_relative_time,
+    sort_notebook_items_with_counts,
 };
 use super::state::RustNotesApp;
 use super::theme::{
@@ -475,15 +476,21 @@ impl RustNotesApp {
                         }
                     }
                     if let Some(id) = close_tab_id {
-                        self.open_notebook_ids.retain(|i| i != &id);
-                        self.canvas_state.remove_notebook_textures(&id);
                         if self.active_notebook_id.as_deref() == Some(id.as_str()) {
                             self.active_notebook_id = None;
                         }
+                        if self.dirty_notebooks.contains(&id) {
+                            self.force_save_notebook(&id);
+                        }
+                        self.open_notebook_ids.retain(|i| i != &id);
+                        self.unload_notebook(&id);
+                        self.canvas_state.remove_notebook_textures(&id);
                         if self.open_notebook_ids.is_empty() {
                             self.canvas_state.release_editor_caches();
                         }
-                    } else if let Some(id) = reopen_id {
+                    } else if let Some(id) = reopen_id
+                        && self.ensure_notebook_loaded(&id)
+                    {
                         self.active_notebook_id = Some(id);
                         self.current_page_index = 0;
                     }
@@ -573,7 +580,32 @@ impl RustNotesApp {
                         .set_file_name("RustNotes-backup.json")
                         .save_file()
                     {
-                        match serde_json::to_string_pretty(&self.library) {
+                        let mut export_lib = crate::model::Library {
+                            schema_version: self.library.schema_version,
+                            notebooks: Vec::with_capacity(self.library.notebooks.len()),
+                            folders: self.library.folders.clone(),
+                        };
+                        for nb in &self.library.notebooks {
+                            if self.lazy_notebook_metas.contains_key(&nb.id) {
+                                if let Ok(mut disk_nb) = crate::storage::load_notebook_from_dir(
+                                    &self.storage_dir,
+                                    &nb.id,
+                                ) {
+                                    disk_nb.title = nb.title.clone();
+                                    disk_nb.cover_color = nb.cover_color.clone();
+                                    disk_nb.folder_id = nb.folder_id.clone();
+                                    disk_nb.trashed = nb.trashed;
+                                    disk_nb.favorite = nb.favorite;
+                                    disk_nb.updated_at = disk_nb.updated_at.max(nb.updated_at);
+                                    export_lib.notebooks.push(disk_nb);
+                                } else {
+                                    export_lib.notebooks.push(nb.clone());
+                                }
+                            } else {
+                                export_lib.notebooks.push(nb.clone());
+                            }
+                        }
+                        match serde_json::to_string_pretty(&export_lib) {
                             Ok(data) => {
                                 if let Err(e) =
                                     crate::storage::atomic_write_file(&path, &data, None)
@@ -1190,7 +1222,7 @@ impl RustNotesApp {
                             .filter(|f| f.parent_id == self.current_folder_id)
                             .cloned()
                             .collect();
-                        subs.sort_by_key(|a| a.name.to_lowercase());
+                        subs.sort_by(|a, b| cmp_ascii_case_insensitive(&a.name, &b.name));
                         subs
                     } else {
                         Vec::new()
@@ -1214,7 +1246,7 @@ impl RustNotesApp {
                     }
                     let matches_filter = match self.library_filter {
                         LibraryFilter::All => true,
-                        LibraryFilter::PdfOnly => notebook_has_pdf_pages(n),
+                        LibraryFilter::PdfOnly => self.notebook_has_pdf_pages(n),
                         LibraryFilter::FavoritesOnly => n.favorite,
                     };
                     if !matches_filter {
@@ -1282,7 +1314,12 @@ impl RustNotesApp {
                 } else {
                     self.library_sort_by
                 };
-                sort_notebook_items(&self.library.notebooks, &mut notebooks_to_show, effective_sort);
+                sort_notebook_items_with_counts(
+                    &self.library.notebooks,
+                    &mut notebooks_to_show,
+                    effective_sort,
+                    |nb| Self::notebook_page_count_from_map(&self.lazy_notebook_metas, nb),
+                );
 
                 // --- BULK ACTION TOOLBAR ---
                 if self.library_select_mode || !self.library_selected_ids.is_empty() {
@@ -1432,11 +1469,17 @@ impl RustNotesApp {
                                         )
                                         .clicked()
                                         {
-                                            let storage_dir = app_storage_dir();
+                                            let storage_dir = self.storage_dir.clone();
                                             let mut clones = Vec::new();
+                                            let mut unload_after = Vec::new();
                                             for orig_id in &selected_vec {
                                                 if self.dirty_notebooks.contains(orig_id) {
                                                     self.force_save_notebook(orig_id);
+                                                }
+                                                let was_lazy =
+                                                    !self.is_notebook_loaded(orig_id);
+                                                if !self.ensure_notebook_loaded(orig_id) {
+                                                    continue;
                                                 }
                                                 if let Some(orig) = self
                                                     .library
@@ -1461,9 +1504,25 @@ impl RustNotesApp {
                                                         clones.push(clone);
                                                     }
                                                 }
+                                                if was_lazy
+                                                    && !self.open_notebook_ids.contains(orig_id)
+                                                {
+                                                    unload_after.push(orig_id.clone());
+                                                }
+                                            }
+                                            for id in unload_after {
+                                                self.unload_notebook(&id);
                                             }
                                             let dup_cnt = clones.len();
-                                            self.library.notebooks.extend(clones);
+                                            for clone in &clones {
+                                                if !self.open_notebook_ids.contains(&clone.id) {
+                                                    let id = clone.id.clone();
+                                                    self.library.notebooks.push(clone.clone());
+                                                    self.unload_notebook(&id);
+                                                } else {
+                                                    self.library.notebooks.push(clone.clone());
+                                                }
+                                            }
                                             if dup_cnt > 0 {
                                                 self.sync_library_index();
                                                 self.set_toast_success(match lang {
@@ -2159,7 +2218,12 @@ impl RustNotesApp {
                                                         .color(palette.text_primary),
                                                 );
 
-                                                let page_str = if note.pages.len() == 1 {
+                                                let page_count =
+                                                    Self::notebook_page_count_from_map(
+                                                        &self.lazy_notebook_metas,
+                                                        note,
+                                                    );
+                                                let page_str = if page_count == 1 {
                                                     lang.tr("hal.", "page")
                                                 } else {
                                                     lang.tr("hal.", "pages")
@@ -2172,8 +2236,7 @@ impl RustNotesApp {
                                                 ui.label(
                                                     ui_mono(
                                                         format!(
-                                                            "{} {page_str} · {rel_time}",
-                                                            note.pages.len()
+                                                            "{page_count} {page_str} · {rel_time}",
                                                         ),
                                                         TYPE_META,
                                                     )
@@ -2378,7 +2441,11 @@ impl RustNotesApp {
                                     );
 
                                     if show_meta_cols {
-                                        let page_str = if note.pages.len() == 1 {
+                                        let page_count = Self::notebook_page_count_from_map(
+                                            &self.lazy_notebook_metas,
+                                            note,
+                                        );
+                                        let page_str = if page_count == 1 {
                                             lang.tr("hal.", "page")
                                         } else {
                                             lang.tr("hal.", "pages")
@@ -2401,8 +2468,7 @@ impl RustNotesApp {
                                             rect.right_center() - Vec2::new(48.0, 0.0),
                                             egui::Align2::RIGHT_CENTER,
                                             format!(
-                                                "{folder_txt}{} {page_str} · {rel}",
-                                                note.pages.len()
+                                                "{folder_txt}{page_count} {page_str} · {rel}",
                                             ),
                                             FontId::monospace(TYPE_META),
                                             palette.text_muted,
@@ -2529,7 +2595,9 @@ impl RustNotesApp {
                 if let Some(id) = action_move_nb {
                     self.moving_notebook_id = Some(id);
                 }
-                if let Some(id) = to_open {
+                if let Some(id) = to_open
+                    && self.ensure_notebook_loaded(&id)
+                {
                     if !self.open_notebook_ids.contains(&id) {
                         self.open_notebook_ids.push(id.clone());
                     }
@@ -2542,30 +2610,44 @@ impl RustNotesApp {
                 }
                 if let Some(idx) = to_duplicate {
                     let orig_id = self.library.notebooks[idx].id.clone();
-                    let storage_dir = app_storage_dir();
+                    let storage_dir = self.storage_dir.clone();
                     if self.dirty_notebooks.contains(&orig_id) {
                         self.force_save_notebook(&orig_id);
                     }
-                    let mut clone = self.library.notebooks[idx].clone();
-                    clone.id = uuid::Uuid::new_v4().to_string();
-                    clone.title = format!("{} {}", clone.title, lang.tr("salinan", "copy"));
+                    let was_lazy = !self.is_notebook_loaded(&orig_id);
+                    if self.ensure_notebook_loaded(&orig_id) {
+                        let mut clone = self.library.notebooks[idx].clone();
+                        clone.id = uuid::Uuid::new_v4().to_string();
+                        clone.title = format!("{} {}", clone.title, lang.tr("salinan", "copy"));
+                        let clone_id = clone.id.clone();
 
-                    match crate::storage::duplicate_notebook_storage(&storage_dir, &orig_id, &clone)
-                    {
-                        Ok(()) => {
-                            let title = clone.title.clone();
-                            self.library.notebooks.push(clone);
-                            self.sync_library_index();
-                            self.set_toast_success(format!(
-                                "{} {title}",
-                                lang.tr("Buku catatan diduplikasi:", "Notebook duplicated:")
-                            ));
-                        }
-                        Err(e) => {
-                            self.set_toast_error(format!(
-                                "{}: {e}",
-                                lang.tr("Gagal menduplikasi buku", "Failed to duplicate")
-                            ));
+                        match crate::storage::duplicate_notebook_storage(
+                            &storage_dir,
+                            &orig_id,
+                            &clone,
+                        ) {
+                            Ok(()) => {
+                                let title = clone.title.clone();
+                                self.library.notebooks.push(clone);
+                                self.unload_notebook(&clone_id);
+                                if was_lazy && !self.open_notebook_ids.contains(&orig_id) {
+                                    self.unload_notebook(&orig_id);
+                                }
+                                self.sync_library_index();
+                                self.set_toast_success(format!(
+                                    "{} {title}",
+                                    lang.tr("Buku catatan diduplikasi:", "Notebook duplicated:")
+                                ));
+                            }
+                            Err(e) => {
+                                if was_lazy && !self.open_notebook_ids.contains(&orig_id) {
+                                    self.unload_notebook(&orig_id);
+                                }
+                                self.set_toast_error(format!(
+                                    "{}: {e}",
+                                    lang.tr("Gagal menduplikasi buku", "Failed to duplicate")
+                                ));
+                            }
                         }
                     }
                 }

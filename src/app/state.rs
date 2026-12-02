@@ -9,8 +9,7 @@ use crate::model::{
 };
 use crate::storage::{
     LoadStatus, app_storage_dir, load_custom_templates, load_library_from_dir,
-    load_library_index_from_dir, load_notebook_from_dir, load_settings_from_dir,
-    save_library_index_to_dir,
+    load_library_index_from_dir, load_settings_from_dir, save_library_index_to_dir,
 };
 use eframe::egui::{Color32, Rect, Vec2};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -28,6 +27,8 @@ pub struct RustNotesApp {
     pub(crate) toast_kind: ToastKind,
     pub(crate) toast_expires_at: Option<Instant>,
     pub(crate) unloaded_notebook_metas: Vec<crate::model::NotebookMeta>,
+    pub(crate) storage_dir: std::path::PathBuf,
+    pub(crate) lazy_notebook_metas: HashMap<String, crate::model::NotebookMeta>,
 
     // Library UI state
     pub(crate) current_nav_view: NavView,
@@ -171,16 +172,13 @@ impl RustNotesApp {
         let index_res = load_library_index_from_dir(storage_dir);
 
         let mut library = Library::default();
-        let mut load_errors: Vec<String> = Vec::new();
-        let mut unloaded_notebook_metas: Vec<crate::model::NotebookMeta> = Vec::new();
+        let unloaded_notebook_metas: Vec<crate::model::NotebookMeta> = Vec::new();
+        let mut lazy_notebook_metas: HashMap<String, crate::model::NotebookMeta> = HashMap::new();
         for meta in &index_res.index.notebooks {
-            match load_notebook_from_dir(storage_dir, &meta.id) {
-                Ok(nb) => library.notebooks.push(nb),
-                Err(e) => {
-                    load_errors.push(e);
-                    unloaded_notebook_metas.push(meta.clone());
-                }
-            }
+            library
+                .notebooks
+                .push(crate::model::Notebook::from_meta_stub(meta));
+            lazy_notebook_metas.insert(meta.id.clone(), meta.clone());
         }
         library.folders = index_res.index.folders;
 
@@ -191,83 +189,71 @@ impl RustNotesApp {
             _ => LoadStatus::LoadedDirect,
         };
 
-        let (is_read_only, toast, toast_kind) = if !load_errors.is_empty() {
-            (
+        let (is_read_only, toast, toast_kind) = match index_res.status {
+            crate::storage::LoadIndexStatus::MigratedFromLegacy => (
                 false,
-                Some(format!(
-                    "Peringatan: {} notebook gagal dimuat (metadata dipertahankan)",
-                    load_errors.len()
-                )),
+                Some("Data berhasil dimigrasikan ke format per-notebook".to_string()),
+                ToastKind::Success,
+            ),
+            crate::storage::LoadIndexStatus::RecoveredFromPrevious => (
+                false,
+                Some("Indeks pustaka dipulihkan dari cadangan".to_string()),
                 ToastKind::Warning,
-            )
-        } else {
-            match index_res.status {
-                crate::storage::LoadIndexStatus::MigratedFromLegacy => (
-                    false,
-                    Some("Data berhasil dimigrasikan ke format per-notebook".to_string()),
-                    ToastKind::Success,
-                ),
-                crate::storage::LoadIndexStatus::RecoveredFromPrevious => (
-                    false,
-                    Some("Indeks pustaka dipulihkan dari cadangan".to_string()),
-                    ToastKind::Warning,
-                ),
-                _ => {
-                    let legacy_res = {
-                        if library.notebooks.is_empty()
-                            && index_res.status == crate::storage::LoadIndexStatus::FreshIndex
-                        {
-                            Some(load_library_from_dir(storage_dir))
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some(lr) = legacy_res {
-                        actual_load_status = lr.status.clone();
-                        match &lr.status {
-                            LoadStatus::RecoveredFromPrevious => {
-                                library = lr.library;
-                                (
-                                    false,
-                                    Some("Data dipulihkan dari cadangan otomatis".to_string()),
-                                    ToastKind::Warning,
-                                )
-                            }
-                            LoadStatus::CorruptedQuarantined { path } => {
-                                library = lr.library;
-                                (
-                                    false,
-                                    Some(format!(
-                                        "Berkas pustaka rusak dikarantina ke {}",
-                                        path.display()
-                                    )),
-                                    ToastKind::Error,
-                                )
-                            }
-                            LoadStatus::NewerVersionReadOnly { version } => {
-                                library = lr.library;
-                                (
-                                    true,
-                                    Some(format!(
-                                        "Mode Baca-Saja: berkas versi {} lebih baru dari aplikasi (v{})",
-                                        version,
-                                        crate::model::CURRENT_SCHEMA_VERSION
-                                    )),
-                                    ToastKind::Warning,
-                                )
-                            }
-                            _ => (false, None, ToastKind::Info),
-                        }
+            ),
+            _ => {
+                let legacy_res = {
+                    if library.notebooks.is_empty()
+                        && index_res.status == crate::storage::LoadIndexStatus::FreshIndex
+                    {
+                        Some(load_library_from_dir(storage_dir))
                     } else {
-                        (false, None, ToastKind::Info)
+                        None
                     }
+                };
+                if let Some(lr) = legacy_res {
+                    actual_load_status = lr.status.clone();
+                    match &lr.status {
+                        LoadStatus::RecoveredFromPrevious => {
+                            library = lr.library;
+                            (
+                                false,
+                                Some("Data dipulihkan dari cadangan otomatis".to_string()),
+                                ToastKind::Warning,
+                            )
+                        }
+                        LoadStatus::CorruptedQuarantined { path } => {
+                            library = lr.library;
+                            (
+                                false,
+                                Some(format!(
+                                    "Berkas pustaka rusak dikarantina ke {}",
+                                    path.display()
+                                )),
+                                ToastKind::Error,
+                            )
+                        }
+                        LoadStatus::NewerVersionReadOnly { version } => {
+                            library = lr.library;
+                            (
+                                true,
+                                Some(format!(
+                                    "Mode Baca-Saja: berkas versi {} lebih baru dari aplikasi (v{})",
+                                    version,
+                                    crate::model::CURRENT_SCHEMA_VERSION
+                                )),
+                                ToastKind::Warning,
+                            )
+                        }
+                        _ => (false, None, ToastKind::Info),
+                    }
+                } else {
+                    (false, None, ToastKind::Info)
                 }
             }
         };
 
-        // Jangan menimpa library_index.json saat startup jika ada error muat atau mode baca-saja,
-        // atau jika indeks sudah konsisten tanpa perubahan.
-        if !is_read_only && load_errors.is_empty() && !library.notebooks.is_empty() {
+        // Jangan menimpa library_index.json saat startup jika mode baca-saja atau lazy-loaded dari indeks yang ada.
+        if !is_read_only && !library.notebooks.is_empty() && lazy_notebook_metas.is_empty() {
             let mut init_index = crate::model::LibraryIndex::default();
             for nb in &library.notebooks {
                 init_index
@@ -295,6 +281,8 @@ impl RustNotesApp {
             toast_kind,
             toast_expires_at,
             unloaded_notebook_metas,
+            storage_dir: storage_dir.to_path_buf(),
+            lazy_notebook_metas,
             current_nav_view: NavView::Documents,
             search_query: String::new(),
             library_sidebar_collapsed: false,

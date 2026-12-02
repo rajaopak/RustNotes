@@ -57,8 +57,8 @@ pub fn render_zoom_window_canvas(
         page_to_zw(Pos2::ZERO),
         Vec2::new(page.width * scale, page.height * scale),
     );
-    if let crate::model::PageBackground::Template(tmpl) = page.effective_background() {
-        draw_paper_pattern(&painter, full_page_zw_rect, tmpl, scale);
+    if let crate::model::PageBackground::Template(tmpl) = page.effective_background().as_ref() {
+        draw_paper_pattern(&painter, full_page_zw_rect, *tmpl, scale);
     }
 
     // 2. Zona Auto-Advance di 25% sisi kanan Zoom Window

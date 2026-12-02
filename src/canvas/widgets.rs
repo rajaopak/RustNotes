@@ -717,13 +717,13 @@ pub fn render_floating_shape_toolbar(
                             if let DrawObject::Shape { label, color, .. } = obj
                                 && label.is_none()
                             {
-                                *label = Some(crate::model::ShapeLabel {
+                                *label = Some(Box::new(crate::model::ShapeLabel {
                                     text: String::new(),
                                     font_size: 16.0,
                                     color: color.clone(),
                                     alignment: crate::model::TextAlign::Center,
                                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                                });
+                                }));
                             }
                             state.push_undo(&page.id, &page.objects);
                             state.editing_text_id = Some(id);
@@ -1380,7 +1380,7 @@ pub fn render_inline_text_editor(
                         close_editor = true;
                     } else {
                         if label.is_none() {
-                            *label = Some(crate::model::ShapeLabel {
+                            *label = Some(Box::new(crate::model::ShapeLabel {
                                 text: String::new(),
                                 font_size: 16.0,
                                 color: crate::model::ColorData {
@@ -1391,7 +1391,7 @@ pub fn render_inline_text_editor(
                                 },
                                 alignment: crate::model::TextAlign::Center,
                                 vertical_alignment: crate::model::VerticalAlign::Middle,
-                            });
+                            }));
                         }
                         if let Some(lbl) = label.as_mut() {
                             let (safe_w, safe_h) = calculate_shape_text_bounds(

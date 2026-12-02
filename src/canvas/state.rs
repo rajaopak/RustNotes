@@ -268,7 +268,8 @@ impl Default for CanvasState {
 }
 
 impl CanvasState {
-    pub const MAX_UNDO_DEPTH: usize = 200;
+    pub const MAX_UNDO_DEPTH: usize = 60;
+    pub const MAX_UNDO_PAGES: usize = 4;
     pub const MIN_ZOOM: f32 = 0.4;
     pub const MAX_ZOOM: f32 = 10.0;
     pub const MAX_TEXTURE_CACHE_BYTES: usize = 32 * 1024 * 1024;
@@ -970,7 +971,7 @@ impl CanvasState {
             stack.remove(0);
         }
         self.undo_page_order.push(page_id.to_string());
-        if self.undo_page_order.len() > Self::MAX_UNDO_DEPTH * 2 {
+        if self.undo_page_order.len() > Self::MAX_UNDO_DEPTH * Self::MAX_UNDO_PAGES {
             self.undo_page_order.remove(0);
         }
         self.redo_stacks
@@ -978,6 +979,22 @@ impl CanvasState {
             .or_default()
             .clear();
         self.redo_page_order.retain(|id| id != page_id);
+
+        if self.undo_stacks.len() > Self::MAX_UNDO_PAGES
+            && let Some(victim_id) = self
+                .undo_stacks
+                .keys()
+                .filter(|k| k.as_str() != page_id)
+                .min_by_key(|k| {
+                    self.undo_page_order
+                        .iter()
+                        .rposition(|id| id == *k)
+                        .unwrap_or(0)
+                })
+                .cloned()
+        {
+            self.purge_pages_undo(&[victim_id]);
+        }
     }
 
     pub fn clean_redundant_top_undo(&mut self, page_id: &str, objects: &[DrawObject]) {

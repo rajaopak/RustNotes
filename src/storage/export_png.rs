@@ -237,9 +237,9 @@ pub(crate) fn render_page_to_rgba_image_with_fonts(
     }
 
     // 2. Render latar belakang halaman (PDF / Gambar atau Pola Template Kertas)
-    match page.effective_background() {
+    match page.effective_background().as_ref() {
         PageBackground::Image { asset_id } | PageBackground::Pdf { asset_id, .. } => {
-            if let Ok(bytes) = load_asset_from_notebook(dir, notebook_id, &asset_id)
+            if let Ok(bytes) = load_asset_from_notebook(dir, notebook_id, asset_id)
                 && let Ok(bg_img) = image::load_from_memory(&bytes)
             {
                 let rotated_img = match page.rotation.rem_euclid(360) {

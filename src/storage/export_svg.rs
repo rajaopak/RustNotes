@@ -79,10 +79,10 @@ pub fn export_page_to_svg(page: &Page) -> String {
 
     // 2. Background Image/PDF or Template Pattern
     let spacing = 28.0;
-    match page.effective_background() {
+    match page.effective_background().as_ref() {
         crate::model::PageBackground::Image { asset_id }
         | crate::model::PageBackground::Pdf { asset_id, .. } => {
-            if let Some((mime, b64)) = load_asset_data_uri(&asset_id) {
+            if let Some((mime, b64)) = load_asset_data_uri(asset_id) {
                 let rot_attr = if page.rotation != 0 {
                     format!(
                         " transform=\"rotate({} {:.1} {:.1})\"",

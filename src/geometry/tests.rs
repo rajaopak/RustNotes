@@ -2213,13 +2213,13 @@ fn test_shape_label_proportional_scale() {
         fill: None,
         rotation: 0.0,
         corner_radius: 10.0,
-        label: Some(crate::model::ShapeLabel {
+        label: Some(Box::new(crate::model::ShapeLabel {
             text: "Flowchart Step".into(),
             font_size: 16.0,
             color: dummy_color(),
             alignment: crate::model::TextAlign::Center,
             vertical_alignment: crate::model::VerticalAlign::Middle,
-        }),
+        })),
         locked: false,
         curve_points: Vec::new(),
     };

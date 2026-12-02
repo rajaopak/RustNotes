@@ -613,6 +613,7 @@ impl RustNotesApp {
             let nb_id = notebook_id.clone();
             self.force_save_notebook(&nb_id);
             self.active_notebook_id = None;
+            self.unload_notebook(&nb_id);
             self.canvas_state.release_editor_caches();
             return false;
         }

@@ -124,9 +124,25 @@ pub fn folder_path_label(folders: &[Folder], folder_id: Option<&str>, root_label
 
 /// Mengembalikan `true` apabila notebook mengandung minimal satu halaman berlatar PDF.
 pub fn notebook_has_pdf_pages(nb: &Notebook) -> bool {
-    nb.pages
-        .iter()
-        .any(|p| matches!(p.effective_background(), PageBackground::Pdf { .. }))
+    nb.pages.iter().any(|p| {
+        matches!(
+            p.effective_background().as_ref(),
+            PageBackground::Pdf { .. }
+        )
+    })
+}
+
+/// Perbandingan string ASCII case-insensitive tanpa alokasi heap tambahan.
+pub fn cmp_ascii_case_insensitive(a: &str, b: &str) -> std::cmp::Ordering {
+    for (ba, bb) in a.bytes().zip(b.bytes()) {
+        let la = ba.to_ascii_lowercase();
+        let lb = bb.to_ascii_lowercase();
+        match la.cmp(&lb) {
+            std::cmp::Ordering::Equal => continue,
+            non_eq => return non_eq,
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 /// Mengurutkan daftar item notebook `(indeks_asli, snippet_opsional)` sesuai mode `LibrarySortBy`.
@@ -135,17 +151,27 @@ pub fn sort_notebook_items(
     items: &mut [(usize, Option<String>)],
     sort: LibrarySortBy,
 ) {
+    sort_notebook_items_with_counts(notebooks, items, sort, |nb| nb.pages.len());
+}
+
+/// Mengurutkan item notebook memakai fungsi pembaca jumlah halaman (mendukung lazy stub).
+pub fn sort_notebook_items_with_counts(
+    notebooks: &[Notebook],
+    items: &mut [(usize, Option<String>)],
+    sort: LibrarySortBy,
+    page_count_of: impl Fn(&Notebook) -> usize,
+) {
     items.sort_by(|(idx_a, _), (idx_b, _)| {
         let a = &notebooks[*idx_a];
         let b = &notebooks[*idx_b];
         let ord = match sort {
             LibrarySortBy::LastModified => b.updated_at.cmp(&a.updated_at),
             LibrarySortBy::DateCreated => b.created_at.cmp(&a.created_at),
-            LibrarySortBy::NameAsc => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
-            LibrarySortBy::NameDesc => b.title.to_lowercase().cmp(&a.title.to_lowercase()),
-            LibrarySortBy::PageCount => b.pages.len().cmp(&a.pages.len()),
+            LibrarySortBy::NameAsc => cmp_ascii_case_insensitive(&a.title, &b.title),
+            LibrarySortBy::NameDesc => cmp_ascii_case_insensitive(&b.title, &a.title),
+            LibrarySortBy::PageCount => page_count_of(b).cmp(&page_count_of(a)),
         };
-        ord.then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        ord.then_with(|| cmp_ascii_case_insensitive(&a.title, &b.title))
             .then_with(|| a.id.cmp(&b.id))
     });
 }

@@ -418,9 +418,9 @@ impl RustNotesApp {
                                                     | crate::model::PageBackground::Pdf {
                                                         asset_id,
                                                         ..
-                                                    } = p_ref.effective_background()
+                                                    } = p_ref.effective_background().as_ref()
                                                     {
-                                                        needed_assets.push(asset_id);
+                                                        needed_assets.push(asset_id.clone());
                                                     }
                                                     for obj in &p_ref.objects {
                                                         if let crate::model::DrawObject::Image {
@@ -513,7 +513,7 @@ impl RustNotesApp {
                                                 // 2. Draw PDF / Image background or miniature paper template
                                                 let scale = thumb_w / p.width.max(1.0);
                                                 let origin = rect.min;
-                                                match p.effective_background() {
+                                                match p.effective_background().as_ref() {
                                                     crate::model::PageBackground::Image {
                                                         asset_id,
                                                     }
@@ -525,7 +525,7 @@ impl RustNotesApp {
                                                             .canvas_state
                                                             .get_texture_for_notebook(
                                                                 &self.library.notebooks[nb_idx].id,
-                                                                &asset_id,
+                                                                asset_id,
                                                             )
                                                         {
                                                             crate::canvas::draw_rotated_background_image(
@@ -539,6 +539,7 @@ impl RustNotesApp {
                                                     crate::model::PageBackground::Template(
                                                         tmpl,
                                                     ) => {
+                                                        let tmpl = *tmpl;
                                                         let spacing = (30.0 * scale).max(4.0);
                                                         let line_col =
                                                             Color32::from_rgb(220, 226, 231);

@@ -1813,6 +1813,8 @@ fn handle_drag_stopped(
                 } else {
                     state.stroke_color.into()
                 };
+                let mut pts = pts;
+                pts.shrink_to_fit();
                 // Fase 8.1 & G4: Shape Recognition & Determinisme Undo
                 if let Some(recognized) = recognized_shape {
                     let new_id = Uuid::new_v4().to_string();
@@ -2134,13 +2136,13 @@ fn handle_double_click(
             if let DrawObject::Shape { label, color, .. } = obj
                 && label.is_none()
             {
-                *label = Some(crate::model::ShapeLabel {
+                *label = Some(Box::new(crate::model::ShapeLabel {
                     text: String::new(),
                     font_size: 16.0,
                     color: color.clone(),
                     alignment: crate::model::TextAlign::Center,
                     vertical_alignment: crate::model::VerticalAlign::Middle,
-                });
+                }));
             }
             state.push_undo(&page.id, &page.objects);
             state.selected_ids = vec![id.clone()];
@@ -2311,10 +2313,11 @@ fn handle_primary_click(
             sequence: 0,
             dt_secs: 0.0,
         };
-        let pts = state
+        let mut pts = state
             .draft_stroke
             .take()
             .unwrap_or_else(|| vec![single_sample.to_stroke_point()]);
+        pts.shrink_to_fit();
         if state.raw_stroke_samples.is_empty() {
             state.last_completed_raw_samples = vec![single_sample];
         } else {
@@ -2430,13 +2433,13 @@ fn handle_canvas_keyboard_shortcuts(ui: &Ui, page: &mut Page, state: &mut Canvas
                     if let DrawObject::Shape { label, color, .. } = obj
                         && label.is_none()
                     {
-                        *label = Some(crate::model::ShapeLabel {
+                        *label = Some(Box::new(crate::model::ShapeLabel {
                             text: String::new(),
                             font_size: 16.0,
                             color: color.clone(),
                             alignment: crate::model::TextAlign::Center,
                             vertical_alignment: crate::model::VerticalAlign::Middle,
-                        });
+                        }));
                     }
                     break;
                 }
@@ -2682,13 +2685,13 @@ fn append_quick_diagram_connected_shape(
         rotation: 0.0,
         corner_radius,
         curve_points: Vec::new(),
-        label: Some(crate::model::ShapeLabel {
+        label: Some(Box::new(crate::model::ShapeLabel {
             text: String::new(),
             font_size: 16.0,
             color,
             alignment: crate::model::TextAlign::Center,
             vertical_alignment: crate::model::VerticalAlign::Middle,
-        }),
+        })),
         locked: false,
     };
     let new_conn = make_quick_diagram_connector(

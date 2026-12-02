@@ -87,9 +87,9 @@ pub fn render_page_canvas(ui: &mut Ui, page: &mut Page, state: &mut CanvasState)
 
     // Pre-cache textures for background and image objects
     if let crate::model::PageBackground::Image { asset_id }
-    | crate::model::PageBackground::Pdf { asset_id, .. } = page.effective_background()
+    | crate::model::PageBackground::Pdf { asset_id, .. } = page.effective_background().as_ref()
     {
-        state.get_or_load_texture(ui.ctx(), &asset_id);
+        state.get_or_load_texture(ui.ctx(), asset_id);
     }
     for obj in &page.objects {
         if let DrawObject::Image { asset_id, .. } = obj {
@@ -249,13 +249,13 @@ fn render_page_background_and_objects(
     // 1. Draw Paper Background and Patterns
     painter.rect_filled(rect, 4.0, page.paper_color.to_color32());
 
-    match page.effective_background() {
+    match page.effective_background().as_ref() {
         crate::model::PageBackground::Template(template) => {
-            draw_paper_pattern(painter, rect, template, state.zoom);
+            draw_paper_pattern(painter, rect, *template, state.zoom);
         }
         crate::model::PageBackground::Image { asset_id }
         | crate::model::PageBackground::Pdf { asset_id, .. } => {
-            if let Some(tex) = state.get_texture(&asset_id) {
+            if let Some(tex) = state.get_texture(asset_id) {
                 draw_rotated_background_image(painter, tex.id(), rect, page.rotation);
             }
         }
