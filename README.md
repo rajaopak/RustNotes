@@ -116,7 +116,7 @@ Seluruh **27 pintasan** dapat dikustomisasi secara bebas melalui dialog pintasan
 
 ```powershell
 git clone https://github.com/rajaopak/RustNotes.git
-cd RustNotes/goodnotes-rust
+cd rustnotes-app
 
 # 1. Verifikasi format, linter, dan seluruh unit/integration tests (312 tests)
 cargo fmt --check
@@ -144,7 +144,7 @@ Lihat [docs/RELEASE.md](docs/RELEASE.md) untuk rincian lengkap aturan rilis, PDF
 ## 🏗️ Struktur Arsitektur Kode
 
 ```text
-goodnotes-rust/
+rustnotes-app/
 ├── Cargo.toml                      # Konfigurasi dependensi dan profil rilis (LTO)
 ├── build.rs                        # Validasi PE x64 & penyalinan otomatis pdfium.dll
 ├── pdfium.dll                      # Pustaka rendering & impor/ekspor PDF (x86_64, BSD-3-Clause)

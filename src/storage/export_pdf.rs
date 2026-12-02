@@ -168,8 +168,8 @@ pub fn get_pdfium() -> Result<Pdfium, String> {
         return Ok(pdfium);
     }
     if let Some(pdfium) = try_candidate(
-        PathBuf::from("goodnotes-rust").join("pdfium.dll"),
-        "CWD subfolder goodnotes-rust",
+        PathBuf::from("rustnotes-app").join("pdfium.dll"),
+        "CWD subfolder rustnotes-app",
     ) {
         return Ok(pdfium);
     }
