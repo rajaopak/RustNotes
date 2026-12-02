@@ -10,8 +10,9 @@ use crate::storage::{
 use eframe::egui::{self, Color32, ColorImage, Pos2, TextureHandle, TextureOptions, Vec2};
 use std::time::Instant;
 
-const COVER_THUMB_MAX_BYTES: usize = 8 * 1024 * 1024;
-const COVER_THUMB_MAX_ENTRIES: usize = 48;
+const COVER_THUMB_MAX_BYTES: usize = 4 * 1024 * 1024;
+const COVER_THUMB_MAX_ENTRIES: usize = 24;
+pub(crate) const COVER_THUMB_MAX_DISK_LOADS_PER_FRAME: usize = 2;
 
 impl RustNotesApp {
     pub(crate) fn open_page_resize_modal(&mut self, nb_idx: usize, page_idx: usize) {
@@ -324,11 +325,12 @@ impl RustNotesApp {
         Some(handle)
     }
 
-    /// Memuat tekstur thumbnail sampul halaman 1 dari cache RAM/disk dengan backfill bertahap (maks 1/frame).
+    /// Memuat tekstur thumbnail sampul halaman 1 dari cache RAM/disk dengan throttle unggahan & backfill bertahap.
     pub(crate) fn get_or_load_cover_thumb(
         &mut self,
         ctx: &egui::Context,
         nb_id: &str,
+        disk_loads_remaining: &mut usize,
         allow_backfill: &mut bool,
     ) -> Option<TextureHandle> {
         if let Some(entry) = self.cover_thumb_cache.get_mut(nb_id) {
@@ -336,20 +338,32 @@ impl RustNotesApp {
             entry.last_used = self.cover_thumb_tick;
             return Some(entry.handle.clone());
         }
-        if self.cover_thumb_missing.contains(nb_id) {
+        if self.cover_thumb_missing.contains(nb_id) || *disk_loads_remaining == 0 {
             return None;
         }
 
         if let Some(bytes) = load_cover_thumbnail_bytes(&self.storage_dir, nb_id)
             && let Ok(img) = image::load_from_memory(&bytes)
         {
-            return self.insert_cover_thumb_texture(ctx, nb_id, img.to_rgba8());
+            *disk_loads_remaining = disk_loads_remaining.saturating_sub(1);
+            let mut rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            let longest = w.max(h);
+            if longest > COVER_THUMB_MAX_SIDE {
+                let scale = COVER_THUMB_MAX_SIDE as f32 / longest as f32;
+                let nw = ((w as f32) * scale).round().max(1.0) as u32;
+                let nh = ((h as f32) * scale).round().max(1.0) as u32;
+                rgba =
+                    image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::Triangle);
+            }
+            return self.insert_cover_thumb_texture(ctx, nb_id, rgba);
         }
 
         if !*allow_backfill {
             return None;
         }
         *allow_backfill = false;
+        *disk_loads_remaining = disk_loads_remaining.saturating_sub(1);
 
         // Backfill notebook yang sudah ada di memori (tanpa memuat ulang dari disk).
         if let Some(nb) = self.library.notebooks.iter().find(|n| n.id == nb_id)
@@ -378,13 +392,21 @@ impl RustNotesApp {
             return None;
         }
 
-        // Backfill lazy: muat sebentar hanya ke variabel lokal, render thumbnail 320px, lalu buang dari RAM.
+        // Backfill lazy: muat sebentar hanya ke variabel lokal, render thumbnail ringkas, lalu buang dari RAM.
         if let Ok(disk_nb) = load_notebook_from_dir(&self.storage_dir, nb_id)
             && let Some(first_page) = disk_nb.pages.first()
         {
-            if let Some(meta) = self.lazy_notebook_metas.get_mut(nb_id) {
+            let mut dims_changed = false;
+            if let Some(meta) = self.lazy_notebook_metas.get_mut(nb_id)
+                && ((meta.first_page_width - first_page.width).abs() > 0.5
+                    || (meta.first_page_height - first_page.height).abs() > 0.5)
+            {
                 meta.first_page_width = first_page.width;
                 meta.first_page_height = first_page.height;
+                dims_changed = true;
+            }
+            if dims_changed && !self.is_read_only {
+                self.sync_library_index();
             }
             if let Ok(rgba) = render_page_thumbnail_rgba(
                 &self.storage_dir,

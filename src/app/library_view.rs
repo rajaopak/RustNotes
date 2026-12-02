@@ -2039,6 +2039,8 @@ impl RustNotesApp {
                                 let metrics = compute_responsive_grid(
                                     avail_w, 0.0, gap_x, 132.0, 152.0, 184.0, 1.24,
                                 );
+                                let mut disk_loads_remaining =
+                                    crate::app::document_ops::COVER_THUMB_MAX_DISK_LOADS_PER_FRAME;
                                 let mut allow_backfill = true;
                                 let mut needs_more_backfill = false;
 
@@ -2123,11 +2125,13 @@ impl RustNotesApp {
                                                     let t = self.get_or_load_cover_thumb(
                                                         ctx,
                                                         &nb_id,
+                                                        &mut disk_loads_remaining,
                                                         &mut allow_backfill,
                                                     );
                                                     if t.is_none()
                                                         && !self.cover_thumb_missing.contains(&nb_id)
-                                                        && !allow_backfill
+                                                        && (disk_loads_remaining == 0
+                                                            || !allow_backfill)
                                                     {
                                                         needs_more_backfill = true;
                                                     }

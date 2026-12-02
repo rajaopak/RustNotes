@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const COVER_THUMB_FILENAME: &str = "cover_thumb.png";
-pub const COVER_THUMB_MAX_SIDE: u32 = 320;
+pub const COVER_THUMB_MAX_SIDE: u32 = 220;
 
 /// Mengembalikan path berkas cache thumbnail sampul halaman 1 (`cover_thumb.png`) setelah validasi ID.
 pub fn cover_thumbnail_path(dir: &Path, notebook_id: &str) -> Result<PathBuf, String> {
