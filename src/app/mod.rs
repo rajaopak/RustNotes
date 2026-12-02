@@ -120,7 +120,10 @@ impl eframe::App for RustNotesApp {
             }
         }
 
-        // Render toast / banner if active
+        // Render toast / banner if active (auto-dismiss action/info/warning toasts cleanly)
+        if let Some(remaining) = self.check_toast_expiry(Instant::now()) {
+            ctx.request_repaint_after(remaining);
+        }
         let palette = UiPalette::from_ctx(ctx, self.settings.theme_mode);
         let mut dismiss_toast = false;
         if let Some(msg) = &self.toast_message {

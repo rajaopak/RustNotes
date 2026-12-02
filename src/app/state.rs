@@ -14,7 +14,7 @@ use crate::storage::{
 };
 use eframe::egui::{Color32, Rect, Vec2};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub struct RustNotesApp {
     pub(crate) library: Library,
@@ -26,6 +26,7 @@ pub struct RustNotesApp {
     pub(crate) is_read_only: bool,
     pub(crate) toast_message: Option<String>,
     pub(crate) toast_kind: ToastKind,
+    pub(crate) toast_expires_at: Option<Instant>,
     pub(crate) unloaded_notebook_metas: Vec<crate::model::NotebookMeta>,
 
     // Library UI state
@@ -276,6 +277,11 @@ impl RustNotesApp {
             let _ = save_library_index_to_dir(storage_dir, &init_index);
         }
 
+        let toast_expires_at = toast
+            .as_ref()
+            .and_then(|_| Self::toast_auto_dismiss_duration(toast_kind, is_read_only))
+            .map(|d| Instant::now() + d);
+
         Self {
             library,
             open_notebook_ids: Vec::new(),
@@ -286,6 +292,7 @@ impl RustNotesApp {
             is_read_only,
             toast_message: toast,
             toast_kind,
+            toast_expires_at,
             unloaded_notebook_metas,
             current_nav_view: NavView::Documents,
             search_query: String::new(),
@@ -389,9 +396,28 @@ impl RustNotesApp {
         }
     }
 
+    pub(crate) const TOAST_ACTION_DURATION: Duration = Duration::from_secs(4);
+    pub(crate) const TOAST_WARNING_DURATION: Duration = Duration::from_secs(6);
+
+    pub(crate) fn toast_auto_dismiss_duration(
+        kind: ToastKind,
+        is_read_only: bool,
+    ) -> Option<Duration> {
+        if is_read_only {
+            return None;
+        }
+        match kind {
+            ToastKind::Info | ToastKind::Success => Some(Self::TOAST_ACTION_DURATION),
+            ToastKind::Warning => Some(Self::TOAST_WARNING_DURATION),
+            ToastKind::Error => None,
+        }
+    }
+
     pub fn set_toast(&mut self, kind: ToastKind, msg: impl Into<String>) {
         self.toast_kind = kind;
         self.toast_message = Some(msg.into());
+        self.toast_expires_at =
+            Self::toast_auto_dismiss_duration(kind, self.is_read_only).map(|d| Instant::now() + d);
     }
 
     pub fn set_toast_info(&mut self, msg: impl Into<String>) {
@@ -413,6 +439,17 @@ impl RustNotesApp {
     pub fn clear_toast(&mut self) {
         self.toast_message = None;
         self.toast_kind = ToastKind::Info;
+        self.toast_expires_at = None;
+    }
+
+    pub(crate) fn check_toast_expiry(&mut self, now: Instant) -> Option<Duration> {
+        let deadline = self.toast_expires_at?;
+        if now >= deadline {
+            self.clear_toast();
+            None
+        } else {
+            Some(deadline.saturating_duration_since(now))
+        }
     }
 }
 
@@ -427,5 +464,65 @@ mod tests {
         assert_eq!(app.toast_kind, ToastKind::Error);
         assert_eq!(app.toast_message.as_deref(), Some("Save failed"));
         assert!(!app.toast_message.as_deref().unwrap().contains('⚠'));
+    }
+
+    #[test]
+    fn test_action_toast_auto_dismisses_after_duration() {
+        let mut app = RustNotesApp::default();
+
+        app.set_toast_success("Keyboard shortcut settings saved");
+        let deadline = app
+            .toast_expires_at
+            .expect("Success toast must schedule auto-dismiss");
+        let remaining = app.check_toast_expiry(deadline - Duration::from_millis(500));
+        assert!(remaining.is_some());
+        assert_eq!(
+            app.toast_message.as_deref(),
+            Some("Keyboard shortcut settings saved")
+        );
+
+        assert!(app.check_toast_expiry(deadline).is_none());
+        assert!(app.toast_message.is_none());
+        assert!(app.toast_expires_at.is_none());
+
+        app.set_toast_info("Page rotated");
+        let info_deadline = app
+            .toast_expires_at
+            .expect("Info toast must schedule auto-dismiss");
+        assert!(
+            app.check_toast_expiry(info_deadline + Duration::from_secs(1))
+                .is_none()
+        );
+        assert!(app.toast_message.is_none());
+    }
+
+    #[test]
+    fn test_warning_toast_auto_dismisses_and_error_or_readonly_persist() {
+        let mut app = RustNotesApp::default();
+
+        app.set_toast_warning("Minor notice");
+        let warn_deadline = app
+            .toast_expires_at
+            .expect("Warning toast must schedule auto-dismiss");
+        assert!(
+            app.check_toast_expiry(warn_deadline - Duration::from_secs(1))
+                .is_some()
+        );
+        assert!(app.toast_message.is_some());
+        assert!(app.check_toast_expiry(warn_deadline).is_none());
+        assert!(app.toast_message.is_none());
+
+        app.set_toast_error("Failed to save");
+        assert!(app.toast_expires_at.is_none());
+        assert!(
+            app.check_toast_expiry(Instant::now() + Duration::from_secs(60))
+                .is_none()
+        );
+        assert_eq!(app.toast_message.as_deref(), Some("Failed to save"));
+
+        app.is_read_only = true;
+        app.set_toast_success("Read-only mode active");
+        assert!(app.toast_expires_at.is_none());
+        assert!(app.toast_message.is_some());
     }
 }
