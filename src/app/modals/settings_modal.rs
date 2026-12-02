@@ -992,4 +992,47 @@ mod tests {
         assert!(app.toast_message.is_some());
         assert_eq!(app.toast_kind, ToastKind::Success);
     }
+
+    #[test]
+    fn test_shortcut_modal_escape_closes_when_idle_or_cancels_rebind() {
+        let esc_input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024.0, 768.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+
+        // 1. Saat sedang merekam pintasan baru, Esc hanya membatalkan capture dan modal tetap terbuka
+        let ctx_rebind = egui::Context::default();
+        let mut app_rebind = RustNotesApp {
+            show_shortcut_modal: true,
+            rebinding_shortcut: Some(ShortcutAction::ToolPen),
+            ..Default::default()
+        };
+        let _ = ctx_rebind.run(esc_input.clone(), |ctx| {
+            app_rebind.render_shortcut_modal(ctx);
+        });
+        assert!(app_rebind.rebinding_shortcut.is_none());
+        assert!(app_rebind.show_shortcut_modal);
+
+        // 2. Saat tidak sedang rebind, Esc menutup modal pengaturan
+        let ctx_idle = egui::Context::default();
+        let mut app_idle = RustNotesApp {
+            show_shortcut_modal: true,
+            rebinding_shortcut: None,
+            ..Default::default()
+        };
+        let _ = ctx_idle.run(esc_input, |ctx| {
+            app_idle.render_shortcut_modal(ctx);
+        });
+        assert!(!app_idle.show_shortcut_modal);
+    }
 }

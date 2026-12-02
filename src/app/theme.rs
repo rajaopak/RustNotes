@@ -408,6 +408,12 @@ pub fn danger_action_button(
 mod tests {
     use super::*;
 
+    fn rgb_contrast_distance(a: Color32, b: Color32) -> i32 {
+        (a.r() as i32 - b.r() as i32).abs()
+            + (a.g() as i32 - b.g() as i32).abs()
+            + (a.b() as i32 - b.b() as i32).abs()
+    }
+
     #[test]
     fn test_ui_palette_dark_and_light_contrast_polarity() {
         let dark = UiPalette::dark();
@@ -420,5 +426,10 @@ mod tests {
         assert!(light.bg_panel.r() > light.text_primary.r() + 150);
         assert!(light.bg_card.r() > light.text_secondary.r() + 120);
         assert!(light.btn_neutral_bg.r() > light.btn_neutral_text.r() + 140);
+        // Bookmark ribbon maintains clear chromatic/luminance separation on cards and elevated panels
+        assert!(rgb_contrast_distance(dark.ribbon, dark.bg_card) > 150);
+        assert!(rgb_contrast_distance(dark.ribbon, dark.bg_elevated) > 150);
+        assert!(rgb_contrast_distance(light.ribbon, light.bg_card) > 150);
+        assert!(rgb_contrast_distance(light.ribbon, light.bg_elevated) > 150);
     }
 }

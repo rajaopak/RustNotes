@@ -1803,3 +1803,22 @@ pub fn render_equation_modal_dialog(ctx: &egui::Context, state: &mut CanvasState
         state.equation_latex_buffer.clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::format_stroke_px;
+    use std::collections::HashSet;
+
+    #[test]
+    fn test_format_stroke_px_distinct_subinteger_widths() {
+        let labels = [
+            format_stroke_px(1.5),
+            format_stroke_px(2.5),
+            format_stroke_px(4.0),
+            format_stroke_px(6.0),
+        ];
+        assert_eq!(labels, ["1.5 px", "2.5 px", "4 px", "6 px"]);
+        let unique: HashSet<&str> = labels.iter().map(String::as_str).collect();
+        assert_eq!(unique.len(), 4);
+    }
+}

@@ -415,3 +415,17 @@ impl RustNotesApp {
         self.toast_kind = ToastKind::Info;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_set_toast_error_sets_kind_without_emoji_glyph() {
+        let mut app = RustNotesApp::default();
+        app.set_toast_error("Save failed");
+        assert_eq!(app.toast_kind, ToastKind::Error);
+        assert_eq!(app.toast_message.as_deref(), Some("Save failed"));
+        assert!(!app.toast_message.as_deref().unwrap().contains('⚠'));
+    }
+}
