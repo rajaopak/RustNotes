@@ -1,7 +1,7 @@
 use crate::model::{AppLanguage, FONT_FAMILY_UI_MEDIUM, ThemeMode};
 use eframe::egui::{
-    self, Color32, CornerRadius, FontFamily, FontId, Margin, RichText, Stroke, TextStyle, Vec2,
-    Visuals, epaint::Shadow,
+    self, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Margin, RichText, Sense,
+    Stroke, StrokeKind, TextStyle, Vec2, Visuals, epaint::Shadow,
 };
 
 // Skala spacing grid 4px (konsisten di seluruh UI RustNotes)
@@ -211,20 +211,20 @@ impl UiPalette {
         if !accent_enabled {
             return *base;
         }
-        let surface = Color32::from_rgb(accent_color.r(), accent_color.g(), accent_color.b());
-        let dark_surface = relative_luminance(surface) < 0.38;
+        let effective_surface = composite_over(base.bg_canvas_desk, accent_color);
+        let dark_surface = relative_luminance(effective_surface) < 0.38;
         let mut p = *base;
         p.is_dark = dark_surface;
-        p.bg_elevated = surface;
+        p.bg_elevated = accent_color;
         if dark_surface {
             p.text_primary = Color32::from_rgb(245, 247, 250);
-            p.text_secondary = blend_color(surface, Color32::WHITE, 0.80);
-            p.text_muted = blend_color(surface, Color32::WHITE, 0.62);
-            p.btn_neutral_bg = blend_color(surface, Color32::WHITE, 0.08);
-            p.btn_neutral_hover = blend_color(surface, Color32::WHITE, 0.18);
+            p.text_secondary = blend_color(effective_surface, Color32::WHITE, 0.80);
+            p.text_muted = blend_color(effective_surface, Color32::WHITE, 0.62);
+            p.btn_neutral_bg = blend_color(effective_surface, Color32::WHITE, 0.08);
+            p.btn_neutral_hover = blend_color(effective_surface, Color32::WHITE, 0.18);
             p.btn_neutral_text = Color32::from_rgb(245, 247, 250);
-            p.accent_soft_bg = blend_color(surface, Color32::WHITE, 0.24);
-            p.border_accent = blend_color(surface, Color32::WHITE, 0.72);
+            p.accent_soft_bg = blend_color(effective_surface, Color32::WHITE, 0.24);
+            p.border_accent = blend_color(effective_surface, Color32::WHITE, 0.72);
             p.accent_text = Color32::WHITE;
             p.border_subtle = Color32::from_rgba_unmultiplied(255, 255, 255, 30);
             p.border_strong = Color32::from_rgba_unmultiplied(255, 255, 255, 62);
@@ -233,13 +233,13 @@ impl UiPalette {
         } else {
             let ink = Color32::from_rgb(24, 26, 31);
             p.text_primary = ink;
-            p.text_secondary = blend_color(surface, ink, 0.76);
-            p.text_muted = blend_color(surface, ink, 0.56);
-            p.btn_neutral_bg = blend_color(surface, Color32::BLACK, 0.06);
-            p.btn_neutral_hover = blend_color(surface, Color32::BLACK, 0.14);
+            p.text_secondary = blend_color(effective_surface, ink, 0.76);
+            p.text_muted = blend_color(effective_surface, ink, 0.56);
+            p.btn_neutral_bg = blend_color(effective_surface, Color32::BLACK, 0.06);
+            p.btn_neutral_hover = blend_color(effective_surface, Color32::BLACK, 0.14);
             p.btn_neutral_text = ink;
-            p.accent_soft_bg = blend_color(surface, Color32::BLACK, 0.18);
-            p.border_accent = blend_color(surface, Color32::BLACK, 0.58);
+            p.accent_soft_bg = blend_color(effective_surface, Color32::BLACK, 0.18);
+            p.border_accent = blend_color(effective_surface, Color32::BLACK, 0.58);
             p.accent_text = Color32::from_rgb(16, 18, 22);
             p.border_subtle = Color32::from_rgba_unmultiplied(24, 26, 31, 32);
             p.border_strong = Color32::from_rgba_unmultiplied(24, 26, 31, 64);
@@ -248,6 +248,27 @@ impl UiPalette {
         }
         p
     }
+}
+
+fn composite_over(bg: Color32, fg: Color32) -> Color32 {
+    if fg.is_additive() {
+        return Color32::from_rgb(
+            bg.r().saturating_add(fg.r()),
+            bg.g().saturating_add(fg.g()),
+            bg.b().saturating_add(fg.b()),
+        );
+    }
+    let inv_a = 1.0 - (fg.a() as f32 / 255.0);
+    let mix = |fg_ch: u8, bg_ch: u8| -> u8 {
+        (fg_ch as f32 + bg_ch as f32 * inv_a)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(
+        mix(fg.r(), bg.r()),
+        mix(fg.g(), bg.g()),
+        mix(fg.b(), bg.b()),
+    )
 }
 
 fn srgb_channel_to_linear(c: u8) -> f32 {
@@ -423,6 +444,49 @@ pub fn paint_keycap(ui: &mut egui::Ui, palette: &UiPalette, key_text: &str) -> e
         .response
 }
 
+/// Menggambar keycap pintasan keyboard interaktif yang dapat diklik untuk rebinding.
+pub fn paint_keycap_button(
+    ui: &mut egui::Ui,
+    palette: &UiPalette,
+    key_text: &str,
+) -> egui::Response {
+    let font = FontId::new(TYPE_META, FontFamily::Monospace);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(key_text.to_string(), font.clone(), palette.text_primary);
+    let size = Vec2::new(
+        (galley.size().x + SPACE_SM * 2.0).max(40.0),
+        (galley.size().y + 8.0).max(24.0),
+    );
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    if ui.is_rect_visible(rect) {
+        let (fill, stroke) = if resp.hovered() {
+            (
+                palette.bg_card_hover,
+                Stroke::new(1.0_f32, palette.border_accent),
+            )
+        } else {
+            (
+                palette.bg_input,
+                Stroke::new(1.0_f32, palette.border_strong),
+            )
+        };
+        ui.painter()
+            .rect(rect, RADIUS_SM, fill, stroke, StrokeKind::Inside);
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            key_text,
+            font,
+            palette.text_primary,
+        );
+    }
+    resp
+}
+
 /// Tombol aksi primer (tinggi 32px, radius 8px, kontras terjamin di tema terang maupun gelap).
 pub fn primary_action_button(
     ui: &mut egui::Ui,
@@ -536,5 +600,27 @@ mod tests {
         assert_eq!(light_accent.bg_elevated, warm_sand);
         assert!(!light_accent.is_dark);
         assert!(rgb_contrast_distance(light_accent.text_primary, light_accent.bg_elevated) > 450);
+
+        // Alpha & mode Additive dipertahankan utuh sambil menjaga kontras teks terhadap warna efektif
+        let translucent = Color32::from_rgba_unmultiplied(34, 62, 98, 128);
+        let translucent_nav = UiPalette::for_editor_navbar(&dark_base, true, translucent);
+        assert_eq!(translucent_nav.bg_elevated, translucent);
+        assert!(translucent_nav.is_dark);
+
+        let transparent_light =
+            UiPalette::for_editor_navbar(&light_base, true, Color32::TRANSPARENT);
+        assert_eq!(transparent_light.bg_elevated, Color32::TRANSPARENT);
+        assert!(!transparent_light.is_dark);
+        assert!(transparent_light.text_primary.r() < 40);
+
+        let transparent_dark = UiPalette::for_editor_navbar(&dark_base, true, Color32::TRANSPARENT);
+        assert_eq!(transparent_dark.bg_elevated, Color32::TRANSPARENT);
+        assert!(transparent_dark.is_dark);
+        assert!(transparent_dark.text_primary.r() > 220);
+
+        let additive = Color32::from_rgba_premultiplied(40, 80, 140, 0);
+        let additive_nav = UiPalette::for_editor_navbar(&dark_base, true, additive);
+        assert_eq!(additive_nav.bg_elevated, additive);
+        assert!(additive_nav.bg_elevated.is_additive());
     }
 }

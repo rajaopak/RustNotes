@@ -49,6 +49,7 @@ impl RustNotesApp {
         ))
         .collapsible(false)
         .resizable(false)
+        .auto_sized()
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .frame(theme::modal_frame(&palette))
         .show(ctx, |ui| {
@@ -245,7 +246,7 @@ impl RustNotesApp {
                                             .corner_radius(RADIUS_SM);
                                             ui.add(btn)
                                         } else {
-                                            theme::paint_keycap(ui, &palette, &disp)
+                                            theme::paint_keycap_button(ui, &palette, &disp)
                                         };
 
                                         if resp
@@ -420,14 +421,14 @@ impl RustNotesApp {
                                         ),
                                     ),
                                     (
-                                        "Drag Handle Atas",
+                                        lang.tr("Seret Handle Atas", "Drag Top Handle"),
                                         lang.tr(
                                             "Rotasi bebas objek terpilih (snap 15°)",
                                             "Free rotation of selected objects (15° snap)",
                                         ),
                                     ),
                                     (
-                                        "Klik Kanan / Right-Click",
+                                        lang.tr("Klik Kanan", "Right-Click"),
                                         lang.tr(
                                             "Menu konteks (balik H/V, urutan, kunci)",
                                             "Context menu (flip H/V, order, lock)",
@@ -470,17 +471,19 @@ impl RustNotesApp {
                     ui.add_space(SPACE_XS);
                     ui.separator();
                     ui.add_space(SPACE_XS);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::primary_action_button(
-                            ui,
-                            &palette,
-                            lang.tr("Tutup (Esc)", "Close (Esc)"),
-                            104.0,
-                        )
-                        .clicked()
-                        {
-                            self.show_shortcut_modal = false;
-                        }
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::primary_action_button(
+                                ui,
+                                &palette,
+                                lang.tr("Tutup (Esc)", "Close (Esc)"),
+                                104.0,
+                            )
+                            .clicked()
+                            {
+                                self.show_shortcut_modal = false;
+                            }
+                        });
                     });
                 }
                 ShortcutModalTab::Inking => {
@@ -901,21 +904,25 @@ impl RustNotesApp {
                                 let mut edit_col =
                                     self.settings.editor_navbar_accent_color.to_color32();
                                 if ui.color_edit_button_srgba(&mut edit_col).changed() {
-                                    self.settings.editor_navbar_accent_color = Color32::from_rgb(
-                                        edit_col.r(),
-                                        edit_col.g(),
-                                        edit_col.b(),
-                                    )
-                                    .into();
+                                    self.settings.editor_navbar_accent_color = edit_col.into();
                                     appearance_changed = true;
                                 }
-                                let c = &self.settings.editor_navbar_accent_color;
-                                ui.label(
-                                    theme::ui_mono(
-                                        format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b),
-                                        TYPE_META,
+                                let col32 = self.settings.editor_navbar_accent_color.to_color32();
+                                let hex_label = if col32.is_additive() {
+                                    format!(
+                                        "#{:02X}{:02X}{:02X} (Add)",
+                                        col32.r(),
+                                        col32.g(),
+                                        col32.b()
                                     )
-                                    .color(palette.text_muted),
+                                } else if col32.a() == 255 {
+                                    format!("#{:02X}{:02X}{:02X}", col32.r(), col32.g(), col32.b())
+                                } else {
+                                    let [r, g, b, a] = col32.to_srgba_unmultiplied();
+                                    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+                                };
+                                ui.label(
+                                    theme::ui_mono(hex_label, TYPE_META).color(palette.text_muted),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if icons::icon_text_button(
@@ -952,6 +959,7 @@ impl RustNotesApp {
                             Sense::hover(),
                         );
                         let p = ui.painter_at(prev_rect);
+                        p.rect_filled(prev_rect, RADIUS_LG, palette.bg_canvas_desk);
                         p.rect(
                             prev_rect,
                             RADIUS_LG,
@@ -1438,5 +1446,168 @@ mod tests {
         let reloaded_off = load_settings_from_dir(dir.path());
         assert!(!reloaded_off.editor_navbar_accent_enabled);
         assert_eq!(reloaded_off.editor_navbar_accent_color, forest_green);
+
+        // Warna transparan/translucent (A != 255) dan Additive (a == 0 dengan RGB > 0) tersimpan utuh
+        for special in [
+            Color32::from_rgba_unmultiplied(34, 62, 98, 120),
+            Color32::TRANSPARENT,
+            Color32::from_rgba_premultiplied(40, 80, 140, 0),
+        ] {
+            app.settings.editor_navbar_accent_enabled = true;
+            app.settings.editor_navbar_accent_color = special.into();
+            assert!(app.persist_settings_to_dir(dir.path()));
+            let reloaded_special = load_settings_from_dir(dir.path());
+            assert_eq!(
+                reloaded_special.editor_navbar_accent_color.to_color32(),
+                special
+            );
+        }
+    }
+
+    fn find_text_rect_in_shapes(shape: &egui::Shape, needle: &str) -> Option<Rect> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == needle => Some(t.visual_bounding_rect()),
+            egui::Shape::Vec(children) => children
+                .iter()
+                .find_map(|c| find_text_rect_in_shapes(c, needle)),
+            _ => None,
+        }
+    }
+
+    fn find_largest_rounded_rect_in_shapes(shape: &egui::Shape) -> Option<Rect> {
+        match shape {
+            egui::Shape::Rect(r) if r.rect.width() >= 450.0 => Some(r.rect),
+            egui::Shape::Vec(children) => children
+                .iter()
+                .filter_map(find_largest_rounded_rect_in_shapes)
+                .max_by(|a, b| a.area().total_cmp(&b.area())),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn test_shortcut_keycap_click_starts_rebinding() {
+        let ctx = egui::Context::default();
+        let mut app = RustNotesApp {
+            show_shortcut_modal: true,
+            shortcut_modal_tab: ShortcutModalTab::Customize,
+            ..Default::default()
+        };
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 768.0));
+        let mut out = Default::default();
+        for _ in 0..2 {
+            out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.render_shortcut_modal(ctx);
+                },
+            );
+        }
+        let pen_key = app
+            .settings
+            .shortcuts
+            .get(ShortcutAction::ToolPen)
+            .display_string();
+        let keycap_pos = out
+            .shapes
+            .iter()
+            .find_map(|c| find_text_rect_in_shapes(&c.shape, &pen_key))
+            .expect("ToolPen keycap must render")
+            .center();
+
+        for pressed in [true, false] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events: vec![
+                        egui::Event::PointerMoved(keycap_pos),
+                        egui::Event::PointerButton {
+                            pos: keycap_pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.render_shortcut_modal(ctx);
+                },
+            );
+        }
+        assert_eq!(app.rebinding_shortcut, Some(ShortcutAction::ToolPen));
+    }
+
+    #[test]
+    fn test_canvas_guide_tab_shrinks_without_excess_bottom_padding() {
+        let ctx = egui::Context::default();
+        let mut app = RustNotesApp {
+            show_shortcut_modal: true,
+            shortcut_modal_tab: ShortcutModalTab::Appearance,
+            ..Default::default()
+        };
+        app.settings.language = AppLanguage::English;
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 768.0));
+
+        // Frame 1-2: render tab Appearance yang lebih tinggi
+        let mut appearance_out = Default::default();
+        for _ in 0..2 {
+            appearance_out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.render_shortcut_modal(ctx);
+                },
+            );
+        }
+        let appearance_rect = appearance_out
+            .shapes
+            .iter()
+            .filter_map(|c| find_largest_rounded_rect_in_shapes(&c.shape))
+            .max_by(|a, b| a.area().total_cmp(&b.area()))
+            .expect("Appearance modal rect");
+
+        // Beralih ke Canvas Guide -> modal harus menyusut dan footer rapat
+        app.shortcut_modal_tab = ShortcutModalTab::CheatSheet;
+        let mut guide_out = Default::default();
+        for _ in 0..2 {
+            guide_out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.render_shortcut_modal(ctx);
+                },
+            );
+        }
+        let guide_rect = guide_out
+            .shapes
+            .iter()
+            .filter_map(|c| find_largest_rounded_rect_in_shapes(&c.shape))
+            .max_by(|a, b| a.area().total_cmp(&b.area()))
+            .expect("Canvas Guide modal rect");
+        let close_rect = guide_out
+            .shapes
+            .iter()
+            .find_map(|c| find_text_rect_in_shapes(&c.shape, "Close (Esc)"))
+            .expect("Close (Esc) button label in Canvas Guide");
+
+        assert!(
+            guide_rect.height() < appearance_rect.height(),
+            "Canvas Guide height ({}) should shrink below tall Appearance height ({})",
+            guide_rect.height(),
+            appearance_rect.height()
+        );
+        let bottom_gap = guide_rect.bottom() - close_rect.bottom();
+        assert!(
+            bottom_gap <= 44.0,
+            "Canvas Guide bottom gap too large: {bottom_gap} px (modal={guide_rect:?}, close={close_rect:?})"
+        );
     }
 }
