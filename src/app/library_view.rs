@@ -150,7 +150,7 @@ impl RustNotesApp {
             .frame(
                 egui::Frame::NONE
                     .fill(palette.bg_sidebar)
-                    .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                    .stroke(Stroke::NONE)
                     .inner_margin(egui::Margin::symmetric(
                         if compact_sidebar {
                             SPACE_SM as i8
@@ -260,18 +260,11 @@ impl RustNotesApp {
                         palette.text_secondary
                     };
                     ui.painter().rect_filled(rect, RADIUS_MD, bg);
-                    if selected || is_drop_hover {
+                    if is_drop_hover {
                         ui.painter().rect_stroke(
                             rect,
                             RADIUS_MD,
-                            Stroke::new(
-                                1.0_f32,
-                                if is_drop_hover {
-                                    palette.accent
-                                } else {
-                                    palette.border_subtle
-                                },
-                            ),
+                            Stroke::new(1.0_f32, palette.accent),
                             StrokeKind::Inside,
                         );
                     }
@@ -525,14 +518,7 @@ impl RustNotesApp {
                                         } else {
                                             palette.btn_neutral_bg
                                         },
-                                        Stroke::new(
-                                            1.0_f32,
-                                            if hovered {
-                                                palette.border_strong
-                                            } else {
-                                                palette.border_subtle
-                                            },
-                                        ),
+                                        Stroke::NONE,
                                         StrokeKind::Inside,
                                     );
                                     paint_icon(
@@ -733,7 +719,7 @@ impl RustNotesApp {
                         };
                         egui::Frame::NONE
                             .fill(palette.bg_input)
-                            .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                            .stroke(Stroke::NONE)
                             .corner_radius(RADIUS_MD)
                             .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, 6))
                             .show(ui, |ui| {
@@ -944,7 +930,7 @@ impl RustNotesApp {
                     // Segmented Filter (Semua / PDF / Favorit)
                     egui::Frame::NONE
                         .fill(palette.bg_raised)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .stroke(Stroke::NONE)
                         .corner_radius(RADIUS_MD)
                         .inner_margin(egui::Margin::same(2))
                         .show(ui, |ui| {
@@ -972,11 +958,7 @@ impl RustNotesApp {
                                         } else {
                                             Color32::TRANSPARENT
                                         })
-                                        .stroke(if is_sel {
-                                            Stroke::new(1.0_f32, palette.border_subtle)
-                                        } else {
-                                            Stroke::NONE
-                                        })
+                                        .stroke(Stroke::NONE)
                                         .corner_radius(6.0)
                                         .min_size(Vec2::new(52.0, 28.0)),
                                     );
@@ -1305,7 +1287,7 @@ impl RustNotesApp {
 
                     egui::Frame::NONE
                         .fill(palette.bg_raised)
-                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .stroke(Stroke::NONE)
                         .corner_radius(RADIUS_LG)
                         .inner_margin(egui::Margin::symmetric(SPACE_MD as i8, SPACE_SM as i8))
                         .show(ui, |ui| {
@@ -1635,23 +1617,15 @@ impl RustNotesApp {
                                         } else {
                                             palette.bg_card
                                         };
-                                        let border_col = if is_drop_target {
-                                            palette.accent
-                                        } else if resp.hovered() {
-                                            palette.border_strong
-                                        } else {
-                                            palette.border_subtle
-                                        };
                                         painter.rect_filled(rect, RADIUS_LG, bg_col);
-                                        painter.rect_stroke(
-                                            rect,
-                                            RADIUS_LG,
-                                            Stroke::new(
-                                                if is_drop_target { 1.5_f32 } else { 1.0_f32 },
-                                                border_col,
-                                            ),
-                                            StrokeKind::Inside,
-                                        );
+                                        if is_drop_target {
+                                            painter.rect_stroke(
+                                                rect,
+                                                RADIUS_LG,
+                                                Stroke::new(1.5_f32, palette.accent),
+                                                StrokeKind::Inside,
+                                            );
+                                        }
                                         painter.rect_filled(
                                             Rect::from_min_size(
                                                 rect.min,
@@ -2058,13 +2032,6 @@ impl RustNotesApp {
                                                         Stroke::new(2.0_f32, palette.accent),
                                                         StrokeKind::Inside,
                                                     );
-                                                } else if resp.hovered() {
-                                                    painter.rect_stroke(
-                                                        rect,
-                                                        cover_rounding,
-                                                        Stroke::new(1.5_f32, palette.border_accent),
-                                                        StrokeKind::Inside,
-                                                    );
                                                 }
 
                                                 // Selection Checkbox Badge
@@ -2286,19 +2253,14 @@ impl RustNotesApp {
                                         palette.bg_card
                                     };
                                     painter.rect_filled(rect, RADIUS_MD, row_bg);
-                                    painter.rect_stroke(
-                                        rect,
-                                        RADIUS_MD,
-                                        Stroke::new(
-                                            if is_selected { 1.5_f32 } else { 1.0_f32 },
-                                            if is_selected {
-                                                palette.border_accent
-                                            } else {
-                                                palette.border_subtle
-                                            },
-                                        ),
-                                        StrokeKind::Inside,
-                                    );
+                                    if is_selected {
+                                        painter.rect_stroke(
+                                            rect,
+                                            RADIUS_MD,
+                                            Stroke::new(1.5_f32, palette.border_accent),
+                                            StrokeKind::Inside,
+                                        );
+                                    }
                                     // Cover color strip at left edge
                                     painter.rect_filled(
                                         Rect::from_min_size(rect.min, Vec2::new(6.0, row_h)),

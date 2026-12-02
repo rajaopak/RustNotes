@@ -233,16 +233,16 @@ impl RustNotesApp {
                                                 .color(palette.accent_text),
                                             )
                                             .fill(palette.accent_soft_bg)
-                                            .stroke(Stroke::new(1.0_f32, palette.border_accent))
+                                            .stroke(Stroke::NONE)
                                             .corner_radius(RADIUS_SM);
                                             ui.add(btn)
                                         } else if has_conflict {
                                             let btn = egui::Button::new(
                                                 theme::ui_mono(&disp, TYPE_META)
-                                                    .color(palette.danger),
+                                                    .color(palette.text_on_accent),
                                             )
                                             .fill(palette.danger_soft_bg)
-                                            .stroke(Stroke::new(1.0_f32, palette.danger))
+                                            .stroke(Stroke::NONE)
                                             .corner_radius(RADIUS_SM);
                                             ui.add(btn)
                                         } else {
@@ -574,12 +574,6 @@ impl RustNotesApp {
                             );
                             let painter = ui.painter_at(rect);
                             painter.rect_filled(rect, RADIUS_SM, palette.bg_input);
-                            painter.rect_stroke(
-                                rect,
-                                RADIUS_SM,
-                                Stroke::new(1.0_f32, palette.border_subtle),
-                                StrokeKind::Inside,
-                            );
                             let steps = 40;
                             for s in 0..steps {
                                 let raw = s as f32 / (steps - 1) as f32;
@@ -964,7 +958,7 @@ impl RustNotesApp {
                             prev_rect,
                             RADIUS_LG,
                             preview_pal.bg_elevated,
-                            Stroke::new(1.0_f32, preview_pal.border_subtle),
+                            Stroke::NONE,
                             StrokeKind::Inside,
                         );
                         let cy = prev_rect.center().y;
@@ -976,7 +970,7 @@ impl RustNotesApp {
                             back_rect,
                             RADIUS_MD,
                             preview_pal.btn_neutral_bg,
-                            Stroke::new(1.0_f32, preview_pal.border_subtle),
+                            Stroke::NONE,
                             StrokeKind::Inside,
                         );
                         icons::paint_icon(
@@ -1001,7 +995,7 @@ impl RustNotesApp {
                             pen_rect,
                             RADIUS_MD,
                             preview_pal.accent_soft_bg,
-                            Stroke::new(1.0_f32, preview_pal.border_accent),
+                            Stroke::NONE,
                             StrokeKind::Inside,
                         );
                         icons::paint_icon(
@@ -1019,7 +1013,7 @@ impl RustNotesApp {
                             hl_rect,
                             RADIUS_MD,
                             preview_pal.btn_neutral_bg,
-                            Stroke::new(1.0_f32, preview_pal.border_subtle),
+                            Stroke::NONE,
                             StrokeKind::Inside,
                         );
                         icons::paint_icon(
@@ -1037,7 +1031,7 @@ impl RustNotesApp {
                             bm_rect,
                             RADIUS_MD,
                             preview_pal.ribbon_soft_bg,
-                            Stroke::new(1.0_f32, preview_pal.ribbon),
+                            Stroke::NONE,
                             StrokeKind::Inside,
                         );
                         icons::paint_icon(
