@@ -347,10 +347,7 @@ impl RustNotesApp {
         self.doc_redo_stacks.clear();
         self.unloaded_notebook_metas.clear();
         self.canvas_state.selected_ids.clear();
-        self.canvas_state.mesh_cache.clear();
-        self.canvas_state.highlighter_cache.clear();
-        self.canvas_state.texture_cache.clear();
-        self.canvas_state.failed_texture_loads.clear();
+        self.canvas_state.release_editor_caches();
         self.library = lib;
 
         let lang = self.settings.language;
@@ -398,6 +395,11 @@ impl RustNotesApp {
                 .map_err(|e| format!("Gagal menghapus berkas buku catatan di disk: {e}"))?;
         }
 
+        let deleted_page_ids: Vec<String> = self.library.notebooks[pos]
+            .pages
+            .iter()
+            .map(|p| p.id.clone())
+            .collect();
         self.library.notebooks.remove(pos);
         self.open_notebook_ids.retain(|id| id != nb_id);
         if self.active_notebook_id.as_deref() == Some(nb_id) {
@@ -408,12 +410,11 @@ impl RustNotesApp {
         self.last_modified.remove(nb_id);
         self.doc_undo_stacks.remove(nb_id);
         self.doc_redo_stacks.remove(nb_id);
-        self.canvas_state
-            .texture_cache
-            .retain(|(nid, _), _| nid != nb_id);
-        self.canvas_state
-            .failed_texture_loads
-            .retain(|(nid, _)| nid != nb_id);
+        self.canvas_state.purge_pages_undo(&deleted_page_ids);
+        self.canvas_state.remove_notebook_textures(nb_id);
+        if self.active_notebook_id.is_none() {
+            self.canvas_state.release_editor_caches();
+        }
 
         self.sync_library_index_to_dir(storage_dir);
         Ok(())

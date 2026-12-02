@@ -61,7 +61,16 @@ pub fn render_page_canvas(ui: &mut Ui, page: &mut Page, state: &mut CanvasState)
         state.laser_strokes.clear();
         state.current_laser_stroke.clear();
     } else if !state.laser_strokes.is_empty() || !state.current_laser_stroke.is_empty() {
-        ui.ctx().request_repaint();
+        if state.laser_is_drawing
+            || elapsed >= idle_threshold
+            || state.laser_color_mode == crate::model::LaserColorMode::Rainbow
+        {
+            ui.ctx().request_repaint();
+        } else {
+            let remaining_hold = (idle_threshold - elapsed).max(0.016);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f32(remaining_hold));
+        }
     }
 
     let sel = SelectionData::compute(page, state);
@@ -280,7 +289,7 @@ fn render_page_background_and_objects(
                 // Simpan mesh di dalam cache menggunakan koordinat lokal kertas (`|p| p`, skala 1.0)
                 // beserta AA feathering tepi presisi layar per bucket zoom/DPI, lalu transformasikan ke
                 // posisi layar (`origin` + `state.zoom`) agar goresan tetap bebas pixelated di semua zoom.
-                let aa_bucket = (state.zoom * ppp * 16.0).round().clamp(1.0, 65535.0) as u32;
+                let aa_bucket = (state.zoom * ppp * 4.0).round().clamp(1.0, 65535.0) as u32;
                 let style_rev: u32 = ((state.smoothing_steps as u32) << 16) | aa_bucket;
                 let key = (id.clone(), style_rev);
                 let page_mesh = if let Some(cached) = state.mesh_cache.get(&key) {
@@ -298,9 +307,9 @@ fn render_page_background_and_objects(
                         aa_page,
                         |p| p,
                     );
-                    if state.mesh_cache.len() > 1500 {
+                    if state.mesh_cache.len() > 400 {
                         let to_remove: Vec<_> =
-                            state.mesh_cache.keys().take(300).cloned().collect();
+                            state.mesh_cache.keys().take(100).cloned().collect();
                         for k in to_remove {
                             state.mesh_cache.remove(&k);
                         }

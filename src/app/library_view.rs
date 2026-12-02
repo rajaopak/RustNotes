@@ -476,6 +476,13 @@ impl RustNotesApp {
                     }
                     if let Some(id) = close_tab_id {
                         self.open_notebook_ids.retain(|i| i != &id);
+                        self.canvas_state.remove_notebook_textures(&id);
+                        if self.active_notebook_id.as_deref() == Some(id.as_str()) {
+                            self.active_notebook_id = None;
+                        }
+                        if self.open_notebook_ids.is_empty() {
+                            self.canvas_state.release_editor_caches();
+                        }
                     } else if let Some(id) = reopen_id {
                         self.active_notebook_id = Some(id);
                         self.current_page_index = 0;

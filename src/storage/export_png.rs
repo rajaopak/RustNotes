@@ -198,18 +198,32 @@ fn is_stroke_dash_on(dist: f32, style: crate::model::StrokeStyle, w: f32) -> boo
     }
 }
 
+pub(crate) const EXPORT_RENDER_SCALE: f32 = 2.0;
+
 pub fn render_page_to_rgba_image(
     dir: &Path,
     notebook_id: &str,
     page: &Page,
 ) -> Result<image::RgbaImage, String> {
-    let scale = 2.0_f32; // 2x resolution
+    let fonts = eframe::egui::text::Fonts::new(
+        EXPORT_RENDER_SCALE,
+        4096,
+        crate::model::build_app_font_definitions(),
+    );
+    render_page_to_rgba_image_with_fonts(dir, notebook_id, page, &fonts)
+}
+
+pub(crate) fn render_page_to_rgba_image_with_fonts(
+    dir: &Path,
+    notebook_id: &str,
+    page: &Page,
+    fonts: &eframe::egui::text::Fonts,
+) -> Result<image::RgbaImage, String> {
+    let scale = EXPORT_RENDER_SCALE; // 2x resolution
     let width_px = (page.width * scale).round() as u32;
     let height_px = (page.height * scale).round() as u32;
 
     let mut img = image::RgbaImage::new(width_px, height_px);
-    let fonts =
-        eframe::egui::text::Fonts::new(scale, 4096, crate::model::build_app_font_definitions());
 
     // 1. Isi warna kertas dasar
     let bg_color = image::Rgba([
@@ -701,7 +715,7 @@ pub fn render_page_to_rgba_image(
 
                     draw_egui_text(
                         &mut img,
-                        &fonts,
+                        fonts,
                         tx,
                         ty,
                         &lbl.text,
@@ -865,7 +879,7 @@ pub fn render_page_to_rgba_image(
 
                 draw_egui_text(
                     &mut img,
-                    &fonts,
+                    fonts,
                     text_x,
                     text_y,
                     text,
@@ -896,7 +910,7 @@ pub fn render_page_to_rgba_image(
                 let (approx_w, _) = crate::geometry::text_approx_size(text, *font_size);
                 draw_egui_text(
                     &mut img,
-                    &fonts,
+                    fonts,
                     *x,
                     *y,
                     text,
@@ -1060,7 +1074,7 @@ pub fn render_page_to_rgba_image(
                             let final_pos = rot_pt(eframe::egui::Pos2::new(item_x, item_y));
                             draw_egui_text(
                                 &mut img,
-                                &fonts,
+                                fonts,
                                 final_pos.x / scale,
                                 final_pos.y / scale,
                                 text,
@@ -1094,7 +1108,7 @@ pub fn render_page_to_rgba_image(
                             };
                             draw_egui_text(
                                 &mut img,
-                                &fonts,
+                                fonts,
                                 final_pos.x / scale,
                                 final_pos.y / scale,
                                 text,

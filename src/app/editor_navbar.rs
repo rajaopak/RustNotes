@@ -613,6 +613,7 @@ impl RustNotesApp {
             let nb_id = notebook_id.clone();
             self.force_save_notebook(&nb_id);
             self.active_notebook_id = None;
+            self.canvas_state.release_editor_caches();
             return false;
         }
 
@@ -2197,7 +2198,7 @@ impl RustNotesApp {
                 tessellate_laser_neon_beam(&preview_pts, 0.72, 1.0, |_| rgb)
             }
             LaserColorMode::Rainbow => {
-                ctx.request_repaint();
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
                 tessellate_laser_neon_beam(&preview_pts, 0.72, 1.0, |arc| {
                     let c = rainbow_laser_color(arc, time_secs, 255);
                     (c.r(), c.g(), c.b())

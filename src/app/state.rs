@@ -123,6 +123,7 @@ pub struct RustNotesApp {
 
     // Fase 8.3, 8.4, 8.5, 8.7, 8.8: User settings
     pub(crate) settings: AppSettings,
+    pub(crate) last_applied_theme: Option<(crate::model::ThemeMode, bool)>,
 
     // Fase 8.6: Handwriting OCR inspector modal
     pub(crate) show_ocr_modal: bool,
@@ -369,6 +370,7 @@ impl RustNotesApp {
             confirm_delete_notebook: None,
             confirm_empty_trash: false,
             settings: load_settings_from_dir(storage_dir),
+            last_applied_theme: None,
             show_ocr_modal: false,
             show_add_page_modal: false,
             add_page_template: PageTemplate::Ruled,

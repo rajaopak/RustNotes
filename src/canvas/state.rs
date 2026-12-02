@@ -11,6 +11,12 @@ use std::sync::Arc;
 use std::time::Instant;
 use uuid::Uuid;
 
+pub struct TextureCacheEntry {
+    pub handle: TextureHandle,
+    pub bytes: usize,
+    pub last_used: u64,
+}
+
 pub struct CanvasState {
     pub current_tool: ActiveTool,
     pub stroke_color: Color32,
@@ -70,8 +76,10 @@ pub struct CanvasState {
     pub spatial_grid: SpatialGrid,
     pub spatial_grid_page_id: Option<String>,
 
-    // Fase 3: Texture cache & Active notebook ID for asset lookup
-    pub texture_cache: HashMap<(String, String), TextureHandle>,
+    // Fase 3: Texture cache (beranggaran memori LRU) & Active notebook ID for asset lookup
+    pub texture_cache: HashMap<(String, String), TextureCacheEntry>,
+    pub texture_cache_bytes: usize,
+    pub texture_cache_tick: u64,
     pub failed_texture_loads: HashSet<(String, String)>,
     pub active_notebook_id: Option<String>,
 
@@ -203,6 +211,8 @@ impl Default for CanvasState {
             spatial_grid: SpatialGrid::new(100.0),
             spatial_grid_page_id: None,
             texture_cache: HashMap::new(),
+            texture_cache_bytes: 0,
+            texture_cache_tick: 0,
             failed_texture_loads: HashSet::new(),
             active_notebook_id: None,
             object_clipboard: Vec::new(),
@@ -261,6 +271,9 @@ impl CanvasState {
     pub const MAX_UNDO_DEPTH: usize = 200;
     pub const MIN_ZOOM: f32 = 0.4;
     pub const MAX_ZOOM: f32 = 10.0;
+    pub const MAX_TEXTURE_CACHE_BYTES: usize = 32 * 1024 * 1024;
+    pub const MAX_TEXTURE_CACHE_ENTRIES: usize = 48;
+    pub const MAX_FAILED_TEXTURE_LOADS: usize = 128;
 
     #[inline]
     pub fn effective_pressure(&self, raw: f32) -> f32 {
@@ -294,6 +307,96 @@ impl CanvasState {
         }
     }
 
+    pub fn insert_texture_entry(
+        &mut self,
+        notebook_id: &str,
+        asset_id: &str,
+        handle: TextureHandle,
+    ) {
+        let [w, h] = handle.size();
+        let bytes = w.saturating_mul(h).saturating_mul(4);
+        let key = (notebook_id.to_string(), asset_id.to_string());
+        if let Some(prev) = self.texture_cache.remove(&key) {
+            self.texture_cache_bytes = self.texture_cache_bytes.saturating_sub(prev.bytes);
+        }
+        while !self.texture_cache.is_empty()
+            && (self.texture_cache.len() >= Self::MAX_TEXTURE_CACHE_ENTRIES
+                || self.texture_cache_bytes.saturating_add(bytes) > Self::MAX_TEXTURE_CACHE_BYTES)
+        {
+            if let Some(oldest_key) = self
+                .texture_cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone())
+            {
+                if let Some(removed) = self.texture_cache.remove(&oldest_key) {
+                    self.texture_cache_bytes =
+                        self.texture_cache_bytes.saturating_sub(removed.bytes);
+                }
+            } else {
+                break;
+            }
+        }
+        self.texture_cache_tick = self.texture_cache_tick.wrapping_add(1);
+        self.texture_cache.insert(
+            key,
+            TextureCacheEntry {
+                handle,
+                bytes,
+                last_used: self.texture_cache_tick,
+            },
+        );
+        self.texture_cache_bytes = self.texture_cache_bytes.saturating_add(bytes);
+    }
+
+    fn record_failed_texture_load(&mut self, key: (String, String)) {
+        if self.failed_texture_loads.len() >= Self::MAX_FAILED_TEXTURE_LOADS {
+            self.failed_texture_loads.clear();
+        }
+        self.failed_texture_loads.insert(key);
+    }
+
+    pub fn remove_notebook_textures(&mut self, notebook_id: &str) {
+        let mut removed_bytes = 0usize;
+        self.texture_cache.retain(|(nid, _), entry| {
+            if nid == notebook_id {
+                removed_bytes = removed_bytes.saturating_add(entry.bytes);
+                false
+            } else {
+                true
+            }
+        });
+        self.texture_cache_bytes = self.texture_cache_bytes.saturating_sub(removed_bytes);
+        self.failed_texture_loads
+            .retain(|(nid, _)| nid != notebook_id);
+    }
+
+    pub fn release_editor_caches(&mut self) {
+        self.mesh_cache.clear();
+        self.mesh_cache.shrink_to_fit();
+        self.highlighter_cache.clear();
+        self.texture_cache.clear();
+        self.texture_cache.shrink_to_fit();
+        self.texture_cache_bytes = 0;
+        self.failed_texture_loads.clear();
+        self.spatial_grid = SpatialGrid::new(100.0);
+        self.spatial_grid_page_id = None;
+    }
+
+    pub fn purge_pages_undo(&mut self, page_ids: &[String]) {
+        if page_ids.is_empty() {
+            return;
+        }
+        for pid in page_ids {
+            self.undo_stacks.remove(pid);
+            self.redo_stacks.remove(pid);
+        }
+        self.undo_page_order
+            .retain(|id| !page_ids.iter().any(|p| p == id));
+        self.redo_page_order
+            .retain(|id| !page_ids.iter().any(|p| p == id));
+    }
+
     pub fn get_or_load_texture(
         &mut self,
         ctx: &egui::Context,
@@ -314,57 +417,38 @@ impl CanvasState {
             return None;
         }
 
-        if !self.texture_cache.contains_key(&key) {
-            // Cap maximum textures in memory (200 handles) to prevent GPU memory leak
-            const MAX_TEXTURE_CACHE_SIZE: usize = 200;
-            if self.texture_cache.len() >= MAX_TEXTURE_CACHE_SIZE {
-                let active = self.active_notebook_id.as_deref().unwrap_or("");
-                let keys_to_remove: Vec<_> = self
-                    .texture_cache
-                    .keys()
-                    .filter(|(nb, _)| nb != active)
-                    .take(20)
-                    .cloned()
-                    .collect();
-                for k in keys_to_remove {
-                    self.texture_cache.remove(&k);
-                }
-                if self.texture_cache.len() >= MAX_TEXTURE_CACHE_SIZE {
-                    let any_keys: Vec<_> = self.texture_cache.keys().take(10).cloned().collect();
-                    for k in any_keys {
-                        self.texture_cache.remove(&k);
-                    }
-                }
-            }
+        if let Some(entry) = self.texture_cache.get_mut(&key) {
+            self.texture_cache_tick = self.texture_cache_tick.wrapping_add(1);
+            entry.last_used = self.texture_cache_tick;
+            return self.texture_cache.get(&key).map(|e| &e.handle);
+        }
 
-            match crate::storage::load_asset_from_notebook(
-                &crate::storage::app_storage_dir(),
-                notebook_id,
-                asset_id,
-            ) {
-                Ok(bytes) => match image::load_from_memory(&bytes) {
-                    Ok(dyn_img) => {
-                        let rgba = dyn_img.to_rgba8();
-                        let size = [rgba.width() as usize, rgba.height() as usize];
-                        let color_image =
-                            egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                        let handle = ctx.load_texture(
-                            format!("{notebook_id}:{asset_id}"),
-                            color_image,
-                            Default::default(),
-                        );
-                        self.texture_cache.insert(key.clone(), handle);
-                    }
-                    Err(_) => {
-                        self.failed_texture_loads.insert(key.clone());
-                    }
-                },
-                Err(_) => {
-                    self.failed_texture_loads.insert(key.clone());
+        match crate::storage::load_asset_from_notebook(
+            &crate::storage::app_storage_dir(),
+            notebook_id,
+            asset_id,
+        ) {
+            Ok(bytes) => match image::load_from_memory(&bytes) {
+                Ok(dyn_img) => {
+                    let rgba = dyn_img.to_rgba8();
+                    let size = [rgba.width() as usize, rgba.height() as usize];
+                    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                    let handle = ctx.load_texture(
+                        format!("{notebook_id}:{asset_id}"),
+                        color_image,
+                        Default::default(),
+                    );
+                    self.insert_texture_entry(notebook_id, asset_id, handle);
                 }
+                Err(_) => {
+                    self.record_failed_texture_load(key.clone());
+                }
+            },
+            Err(_) => {
+                self.record_failed_texture_load(key.clone());
             }
         }
-        self.texture_cache.get(&key)
+        self.texture_cache.get(&key).map(|e| &e.handle)
     }
 
     pub fn get_texture(&self, asset_id: &str) -> Option<&TextureHandle> {
@@ -378,7 +462,7 @@ impl CanvasState {
         asset_id: &str,
     ) -> Option<&TextureHandle> {
         let key = (notebook_id.to_string(), asset_id.to_string());
-        self.texture_cache.get(&key)
+        self.texture_cache.get(&key).map(|e| &e.handle)
     }
 
     pub fn rebuild_spatial_grid(&mut self, page_id: &str, objects: &[DrawObject]) {

@@ -389,46 +389,60 @@ impl RustNotesApp {
                                     let pointer_released = ui.input(|i| i.pointer.any_released());
 
                                     for p_i in 0..page_count {
-                                        // Pre-cache PDF/Image background & Image object textures for this thumbnail
-                                        let mut needed_assets: Vec<String> = Vec::new();
-                                        {
+                                        let thumb_w = 110.0;
+                                        let (page_w, page_h) = {
                                             let p_ref = &self.library.notebooks[nb_idx].pages[p_i];
-                                            if let crate::model::PageBackground::Image { asset_id }
-                                            | crate::model::PageBackground::Pdf {
-                                                asset_id, ..
-                                            } = p_ref.effective_background()
-                                            {
-                                                needed_assets.push(asset_id);
-                                            }
-                                            for obj in &p_ref.objects {
-                                                if let crate::model::DrawObject::Image {
-                                                    asset_id,
-                                                    ..
-                                                } = obj
-                                                {
-                                                    needed_assets.push(asset_id.clone());
-                                                }
-                                            }
-                                        }
-                                        for asset_id in needed_assets {
-                                            self.canvas_state.get_or_load_texture_for_notebook(
-                                                ui.ctx(),
-                                                &self.library.notebooks[nb_idx].id,
-                                                &asset_id,
-                                            );
-                                        }
-
-                                        let p = &self.library.notebooks[nb_idx].pages[p_i];
+                                            (p_ref.width, p_ref.height)
+                                        };
+                                        let ratio = page_h / page_w.max(1.0);
+                                        let thumb_h = (thumb_w * ratio).clamp(60.0, 160.0);
                                         let is_active = p_i == self.current_page_index;
-                                        ui.vertical_centered(|ui| {
-                                            let thumb_w = 110.0;
-                                            let ratio = p.height / p.width.max(1.0);
-                                            let thumb_h = (thumb_w * ratio).clamp(60.0, 160.0);
 
+                                        ui.vertical_centered(|ui| {
                                             let (rect, resp) = ui.allocate_exact_size(
                                                 Vec2::new(thumb_w, thumb_h),
                                                 Sense::click_and_drag(),
                                             );
+                                            let is_thumb_visible =
+                                                ui.clip_rect().expand(180.0).intersects(rect);
+
+                                            if is_thumb_visible {
+                                                // Pre-cache PDF/Image background & Image object textures only for visible thumbnails
+                                                let mut needed_assets: Vec<String> = Vec::new();
+                                                {
+                                                    let p_ref =
+                                                        &self.library.notebooks[nb_idx].pages[p_i];
+                                                    if let crate::model::PageBackground::Image {
+                                                        asset_id,
+                                                    }
+                                                    | crate::model::PageBackground::Pdf {
+                                                        asset_id,
+                                                        ..
+                                                    } = p_ref.effective_background()
+                                                    {
+                                                        needed_assets.push(asset_id);
+                                                    }
+                                                    for obj in &p_ref.objects {
+                                                        if let crate::model::DrawObject::Image {
+                                                            asset_id,
+                                                            ..
+                                                        } = obj
+                                                        {
+                                                            needed_assets.push(asset_id.clone());
+                                                        }
+                                                    }
+                                                }
+                                                for asset_id in needed_assets {
+                                                    self.canvas_state
+                                                        .get_or_load_texture_for_notebook(
+                                                            ui.ctx(),
+                                                            &self.library.notebooks[nb_idx].id,
+                                                            &asset_id,
+                                                        );
+                                                }
+                                            }
+
+                                            let p = &self.library.notebooks[nb_idx].pages[p_i];
                                             let painter = ui.painter_at(rect);
 
                                             // Deteksi Drag-and-Drop Reorder Halaman
@@ -438,12 +452,19 @@ impl RustNotesApp {
 
                                             // Visual Drop Indicator Line saat halaman sedang di-drag
                                             if let Some(from_i) = self.dragged_thumb_page {
-                                                if from_i != p_i && resp.hovered() {
+                                                if is_thumb_visible
+                                                    && from_i != p_i
+                                                    && resp.hovered()
+                                                {
                                                     let hover_y = ui
                                                         .input(|i| i.pointer.hover_pos())
                                                         .map_or(rect.center().y, |p| p.y);
                                                     let is_top = hover_y < rect.center().y;
-                                                    let line_y = if is_top { rect.top() } else { rect.bottom() };
+                                                    let line_y = if is_top {
+                                                        rect.top()
+                                                    } else {
+                                                        rect.bottom()
+                                                    };
                                                     let indicator_stroke =
                                                         Stroke::new(2.5_f32, palette.accent);
                                                     painter.line_segment(
@@ -465,7 +486,10 @@ impl RustNotesApp {
                                                     );
                                                 }
 
-                                                if pointer_released && resp.hovered() && from_i != p_i {
+                                                if pointer_released
+                                                    && resp.hovered()
+                                                    && from_i != p_i
+                                                {
                                                     let hover_y = ui
                                                         .input(|i| i.pointer.hover_pos())
                                                         .map_or(rect.center().y, |p| p.y);
@@ -478,396 +502,487 @@ impl RustNotesApp {
                                                 }
                                             }
 
-                                            // 1. Draw miniature paper base color
-                                            painter.rect_filled(rect, 3.0, p.paper_color.to_color32());
-
-                                            // 2. Draw PDF / Image background or miniature paper template
-                                            let scale = thumb_w / p.width.max(1.0);
-                                            let origin = rect.min;
-                                            match p.effective_background() {
-                                                crate::model::PageBackground::Image { asset_id }
-                                                | crate::model::PageBackground::Pdf {
-                                                    asset_id,
-                                                    ..
-                                                } => {
-                                                    if let Some(tex) = self
-                                                        .canvas_state
-                                                        .get_texture_for_notebook(
-                                                            &self.library.notebooks[nb_idx].id,
-                                                            &asset_id,
-                                                        )
-                                                    {
-                                                        crate::canvas::draw_rotated_background_image(
-                                                            &painter,
-                                                            tex.id(),
-                                                            rect,
-                                                            p.rotation,
-                                                        );
-                                                    }
-                                                }
-                                                crate::model::PageBackground::Template(tmpl) => {
-                                                    let spacing = (30.0 * scale).max(4.0);
-                                                    let line_col = Color32::from_rgb(220, 226, 231);
-                                                    match tmpl {
-                                                        PageTemplate::Blank => {}
-                                                        PageTemplate::Ruled
-                                                        | PageTemplate::RuledNarrow
-                                                        | PageTemplate::RuledWide
-                                                        | PageTemplate::Cornell => {
-                                                            let mut y = rect.top() + spacing;
-                                                            while y < rect.bottom() {
-                                                                painter.line_segment(
-                                                                    [
-                                                                        Pos2::new(rect.left(), y),
-                                                                        Pos2::new(rect.right(), y),
-                                                                    ],
-                                                                    Stroke::new(0.5_f32, line_col),
-                                                                );
-                                                                y += spacing;
-                                                            }
-                                                        }
-                                                        PageTemplate::Grid | PageTemplate::GridFine => {
-                                                            let mut y = rect.top() + spacing;
-                                                            while y < rect.bottom() {
-                                                                painter.line_segment(
-                                                                    [
-                                                                        Pos2::new(rect.left(), y),
-                                                                        Pos2::new(rect.right(), y),
-                                                                    ],
-                                                                    Stroke::new(0.5_f32, line_col),
-                                                                );
-                                                                y += spacing;
-                                                            }
-                                                            let mut x = rect.left() + spacing;
-                                                            while x < rect.right() {
-                                                                painter.line_segment(
-                                                                    [
-                                                                        Pos2::new(x, rect.top()),
-                                                                        Pos2::new(x, rect.bottom()),
-                                                                    ],
-                                                                    Stroke::new(0.5_f32, line_col),
-                                                                );
-                                                                x += spacing;
-                                                            }
-                                                        }
-                                                        PageTemplate::Dotted
-                                                        | PageTemplate::DottedFine
-                                                        | PageTemplate::Isometric => {
-                                                            let mut y = rect.top() + spacing;
-                                                            while y < rect.bottom() {
-                                                                let mut x = rect.left() + spacing;
-                                                                while x < rect.right() {
-                                                                    painter.circle_filled(
-                                                                        Pos2::new(x, y),
-                                                                        0.6,
-                                                                        line_col,
-                                                                    );
-                                                                    x += spacing;
-                                                                }
-                                                                y += spacing;
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // 3. Miniature objects preview (Two-Pass: Highlighter underlay first, then content objects)
-                                            if let Some(hl_shape) =
-                                                crate::canvas::build_highlighter_layer_shape(
-                                                    ui.ctx(),
-                                                    crate::canvas::HighlighterCacheScope::Thumbnail,
-                                                    p,
-                                                    None,
-                                                    &mut self.canvas_state.highlighter_cache,
-                                                    self.canvas_state.highlighter_opacity,
-                                                    self.canvas_state.smoothing_steps,
-                                                    scale,
+                                            if is_thumb_visible {
+                                                // 1. Draw miniature paper base color
+                                                painter.rect_filled(
                                                     rect,
-                                                    rect,
-                                                    Rect::from_min_size(
-                                                        Pos2::ZERO,
-                                                        Vec2::new(p.width, p.height),
-                                                    ),
-                                                    |pt| {
-                                                        origin
-                                                            + Vec2::new(pt.x * scale, pt.y * scale)
-                                                    },
-                                                )
-                                            {
-                                                painter.add(hl_shape);
-                                            }
+                                                    3.0,
+                                                    p.paper_color.to_color32(),
+                                                );
 
-                                            for obj in &p.objects {
-                                                match obj {
-                                                    crate::model::DrawObject::Stroke {
-                                                        is_highlighter: true,
-                                                        ..
-                                                    } => continue,
-                                                    crate::model::DrawObject::Stroke {
-                                                        points,
-                                                        color,
-                                                        width,
-                                                        is_highlighter: false,
-                                                        ..
-                                                    } => {
-                                                        if points.len() > 1 {
-                                                            let stroke = Stroke::new(
-                                                                (width * scale).max(0.8),
-                                                                color.to_color32(),
-                                                            );
-                                                            for w in points.windows(2) {
-                                                                let p1 = origin
-                                                                    + Vec2::new(
-                                                                        w[0].x * scale,
-                                                                        w[0].y * scale,
-                                                                    );
-                                                                let p2 = origin
-                                                                    + Vec2::new(
-                                                                        w[1].x * scale,
-                                                                        w[1].y * scale,
-                                                                    );
-                                                                painter.line_segment([p1, p2], stroke);
-                                                            }
-                                                        }
-                                                    }
-                                                    crate::model::DrawObject::Shape {
-                                                        shape_type,
-                                                        x,
-                                                        y,
-                                                        width,
-                                                        height,
-                                                        color,
-                                                        stroke_width,
-                                                        ..
-                                                    } => {
-                                                        let stroke = Stroke::new(
-                                                            (stroke_width * scale).max(0.9),
-                                                            color.to_color32(),
-                                                        );
-                                                        match shape_type {
-                                                            ShapeKind::Ellipse => {
-                                                                let p1 = origin
-                                                                    + Vec2::new(x * scale, y * scale);
-                                                                let p2 = origin
-                                                                    + Vec2::new(
-                                                                        (x + width) * scale,
-                                                                        (y + height) * scale,
-                                                                    );
-                                                                let r = Rect::from_two_pos(p1, p2);
-                                                                let rad = (r.width().min(r.height())
-                                                                    * 0.5)
-                                                                    .max(1.0);
-                                                                painter.circle_stroke(
-                                                                    r.center(),
-                                                                    rad,
-                                                                    stroke,
-                                                                );
-                                                            }
-                                                            ShapeKind::Line => {
-                                                                let p1 = origin
-                                                                    + Vec2::new(x * scale, y * scale);
-                                                                let p2 = origin
-                                                                    + Vec2::new(
-                                                                        (x + width) * scale,
-                                                                        (y + height) * scale,
-                                                                    );
-                                                                painter.line_segment([p1, p2], stroke);
-                                                            }
-                                                            _ => {
-                                                                let verts =
-                                                                    crate::geometry::shape_vertices(
-                                                                        *shape_type,
-                                                                        *x,
-                                                                        *y,
-                                                                        *width,
-                                                                        *height,
-                                                                    );
-                                                                for i in 0..verts.len() {
-                                                                    let a = origin
-                                                                        + Vec2::new(
-                                                                            verts[i].x * scale,
-                                                                            verts[i].y * scale,
-                                                                        );
-                                                                    let b = origin
-                                                                        + Vec2::new(
-                                                                            verts[(i + 1) % verts.len()]
-                                                                                .x
-                                                                                * scale,
-                                                                            verts[(i + 1) % verts.len()]
-                                                                                .y
-                                                                                * scale,
-                                                                        );
-                                                                    painter.line_segment([a, b], stroke);
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    crate::model::DrawObject::Image {
+                                                // 2. Draw PDF / Image background or miniature paper template
+                                                let scale = thumb_w / p.width.max(1.0);
+                                                let origin = rect.min;
+                                                match p.effective_background() {
+                                                    crate::model::PageBackground::Image {
                                                         asset_id,
-                                                        x,
-                                                        y,
-                                                        width,
-                                                        height,
-                                                        rotation,
+                                                    }
+                                                    | crate::model::PageBackground::Pdf {
+                                                        asset_id,
                                                         ..
                                                     } => {
-                                                        let center = origin + Vec2::new((*x + *width / 2.0) * scale, (*y + *height / 2.0) * scale);
-                                                        let half_w = (*width * scale) / 2.0;
-                                                        let half_h = (*height * scale) / 2.0;
-                                                        let r = Rect::from_center_size(center, Vec2::new(half_w * 2.0, half_h * 2.0));
                                                         if let Some(tex) = self
                                                             .canvas_state
                                                             .get_texture_for_notebook(
                                                                 &self.library.notebooks[nb_idx].id,
-                                                                asset_id,
+                                                                &asset_id,
                                                             )
                                                         {
-                                                            let rot_deg = (rotation.to_degrees().round() as i32).rem_euclid(360);
                                                             crate::canvas::draw_rotated_background_image(
                                                                 &painter,
                                                                 tex.id(),
-                                                                r,
-                                                                rot_deg,
+                                                                rect,
+                                                                p.rotation,
                                                             );
                                                         }
                                                     }
-                                                    crate::model::DrawObject::StickyNote {
-                                                        x,
-                                                        y,
-                                                        width,
-                                                        height,
-                                                        color,
-                                                        ..
-                                                    } => {
-                                                        let p1 =
-                                                            origin + Vec2::new(x * scale, y * scale);
-                                                        let p2 = origin
-                                                            + Vec2::new(
-                                                                (x + width) * scale,
-                                                                (y + height) * scale,
+                                                    crate::model::PageBackground::Template(
+                                                        tmpl,
+                                                    ) => {
+                                                        let spacing = (30.0 * scale).max(4.0);
+                                                        let line_col =
+                                                            Color32::from_rgb(220, 226, 231);
+                                                        match tmpl {
+                                                            PageTemplate::Blank => {}
+                                                            PageTemplate::Ruled
+                                                            | PageTemplate::RuledNarrow
+                                                            | PageTemplate::RuledWide
+                                                            | PageTemplate::Cornell => {
+                                                                let mut y = rect.top() + spacing;
+                                                                while y < rect.bottom() {
+                                                                    painter.line_segment(
+                                                                        [
+                                                                            Pos2::new(
+                                                                                rect.left(),
+                                                                                y,
+                                                                            ),
+                                                                            Pos2::new(
+                                                                                rect.right(),
+                                                                                y,
+                                                                            ),
+                                                                        ],
+                                                                        Stroke::new(
+                                                                            0.5_f32, line_col,
+                                                                        ),
+                                                                    );
+                                                                    y += spacing;
+                                                                }
+                                                            }
+                                                            PageTemplate::Grid
+                                                            | PageTemplate::GridFine => {
+                                                                let mut y = rect.top() + spacing;
+                                                                while y < rect.bottom() {
+                                                                    painter.line_segment(
+                                                                        [
+                                                                            Pos2::new(
+                                                                                rect.left(),
+                                                                                y,
+                                                                            ),
+                                                                            Pos2::new(
+                                                                                rect.right(),
+                                                                                y,
+                                                                            ),
+                                                                        ],
+                                                                        Stroke::new(
+                                                                            0.5_f32, line_col,
+                                                                        ),
+                                                                    );
+                                                                    y += spacing;
+                                                                }
+                                                                let mut x = rect.left() + spacing;
+                                                                while x < rect.right() {
+                                                                    painter.line_segment(
+                                                                        [
+                                                                            Pos2::new(
+                                                                                x,
+                                                                                rect.top(),
+                                                                            ),
+                                                                            Pos2::new(
+                                                                                x,
+                                                                                rect.bottom(),
+                                                                            ),
+                                                                        ],
+                                                                        Stroke::new(
+                                                                            0.5_f32, line_col,
+                                                                        ),
+                                                                    );
+                                                                    x += spacing;
+                                                                }
+                                                            }
+                                                            PageTemplate::Dotted
+                                                            | PageTemplate::DottedFine
+                                                            | PageTemplate::Isometric => {
+                                                                let mut y = rect.top() + spacing;
+                                                                while y < rect.bottom() {
+                                                                    let mut x =
+                                                                        rect.left() + spacing;
+                                                                    while x < rect.right() {
+                                                                        painter.circle_filled(
+                                                                            Pos2::new(x, y),
+                                                                            0.6,
+                                                                            line_col,
+                                                                        );
+                                                                        x += spacing;
+                                                                    }
+                                                                    y += spacing;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // 3. Miniature objects preview (Two-Pass: Highlighter underlay first, then content objects)
+                                                if let Some(hl_shape) =
+                                                    crate::canvas::build_highlighter_layer_shape(
+                                                        ui.ctx(),
+                                                        crate::canvas::HighlighterCacheScope::Thumbnail,
+                                                        p,
+                                                        None,
+                                                        &mut self.canvas_state.highlighter_cache,
+                                                        self.canvas_state.highlighter_opacity,
+                                                        self.canvas_state.smoothing_steps,
+                                                        scale,
+                                                        rect,
+                                                        rect,
+                                                        Rect::from_min_size(
+                                                            Pos2::ZERO,
+                                                            Vec2::new(p.width, p.height),
+                                                        ),
+                                                        |pt| {
+                                                            origin
+                                                                + Vec2::new(
+                                                                    pt.x * scale,
+                                                                    pt.y * scale,
+                                                                )
+                                                        },
+                                                    )
+                                                {
+                                                    painter.add(hl_shape);
+                                                }
+
+                                                for obj in &p.objects {
+                                                    match obj {
+                                                        crate::model::DrawObject::Stroke {
+                                                            is_highlighter: true,
+                                                            ..
+                                                        } => continue,
+                                                        crate::model::DrawObject::Stroke {
+                                                            points,
+                                                            color,
+                                                            width,
+                                                            is_highlighter: false,
+                                                            ..
+                                                        } => {
+                                                            if points.len() > 1 {
+                                                                let stroke = Stroke::new(
+                                                                    (width * scale).max(0.8),
+                                                                    color.to_color32(),
+                                                                );
+                                                                for w in points.windows(2) {
+                                                                    let p1 = origin
+                                                                        + Vec2::new(
+                                                                            w[0].x * scale,
+                                                                            w[0].y * scale,
+                                                                        );
+                                                                    let p2 = origin
+                                                                        + Vec2::new(
+                                                                            w[1].x * scale,
+                                                                            w[1].y * scale,
+                                                                        );
+                                                                    painter.line_segment(
+                                                                        [p1, p2],
+                                                                        stroke,
+                                                                    );
+                                                                }
+                                                            }
+                                                        }
+                                                        crate::model::DrawObject::Shape {
+                                                            shape_type,
+                                                            x,
+                                                            y,
+                                                            width,
+                                                            height,
+                                                            color,
+                                                            stroke_width,
+                                                            ..
+                                                        } => {
+                                                            let stroke = Stroke::new(
+                                                                (stroke_width * scale).max(0.9),
+                                                                color.to_color32(),
                                                             );
-                                                        let r = Rect::from_two_pos(p1, p2);
-                                                        painter.rect_filled(r, 1.5, color.to_color32());
+                                                            match shape_type {
+                                                                ShapeKind::Ellipse => {
+                                                                    let p1 = origin
+                                                                        + Vec2::new(
+                                                                            x * scale,
+                                                                            y * scale,
+                                                                        );
+                                                                    let p2 = origin
+                                                                        + Vec2::new(
+                                                                            (x + width) * scale,
+                                                                            (y + height) * scale,
+                                                                        );
+                                                                    let r =
+                                                                        Rect::from_two_pos(p1, p2);
+                                                                    let rad =
+                                                                        (r.width().min(r.height())
+                                                                            * 0.5)
+                                                                            .max(1.0);
+                                                                    painter.circle_stroke(
+                                                                        r.center(),
+                                                                        rad,
+                                                                        stroke,
+                                                                    );
+                                                                }
+                                                                ShapeKind::Line => {
+                                                                    let p1 = origin
+                                                                        + Vec2::new(
+                                                                            x * scale,
+                                                                            y * scale,
+                                                                        );
+                                                                    let p2 = origin
+                                                                        + Vec2::new(
+                                                                            (x + width) * scale,
+                                                                            (y + height) * scale,
+                                                                        );
+                                                                    painter.line_segment(
+                                                                        [p1, p2],
+                                                                        stroke,
+                                                                    );
+                                                                }
+                                                                _ => {
+                                                                    let verts =
+                                                                        crate::geometry::shape_vertices(
+                                                                            *shape_type,
+                                                                            *x,
+                                                                            *y,
+                                                                            *width,
+                                                                            *height,
+                                                                        );
+                                                                    for i in 0..verts.len() {
+                                                                        let a = origin
+                                                                            + Vec2::new(
+                                                                                verts[i].x * scale,
+                                                                                verts[i].y * scale,
+                                                                            );
+                                                                        let b = origin
+                                                                            + Vec2::new(
+                                                                                verts[(i + 1)
+                                                                                    % verts.len()]
+                                                                                .x
+                                                                                    * scale,
+                                                                                verts[(i + 1)
+                                                                                    % verts.len()]
+                                                                                .y
+                                                                                    * scale,
+                                                                            );
+                                                                        painter.line_segment(
+                                                                            [a, b],
+                                                                            stroke,
+                                                                        );
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        crate::model::DrawObject::Image {
+                                                            asset_id,
+                                                            x,
+                                                            y,
+                                                            width,
+                                                            height,
+                                                            rotation,
+                                                            ..
+                                                        } => {
+                                                            let center = origin
+                                                                + Vec2::new(
+                                                                    (*x + *width / 2.0) * scale,
+                                                                    (*y + *height / 2.0) * scale,
+                                                                );
+                                                            let half_w = (*width * scale) / 2.0;
+                                                            let half_h = (*height * scale) / 2.0;
+                                                            let r = Rect::from_center_size(
+                                                                center,
+                                                                Vec2::new(
+                                                                    half_w * 2.0,
+                                                                    half_h * 2.0,
+                                                                ),
+                                                            );
+                                                            if let Some(tex) = self
+                                                                .canvas_state
+                                                                .get_texture_for_notebook(
+                                                                    &self.library.notebooks[nb_idx]
+                                                                        .id,
+                                                                    asset_id,
+                                                                )
+                                                            {
+                                                                let rot_deg = (rotation
+                                                                    .to_degrees()
+                                                                    .round()
+                                                                    as i32)
+                                                                    .rem_euclid(360);
+                                                                crate::canvas::draw_rotated_background_image(
+                                                                    &painter,
+                                                                    tex.id(),
+                                                                    r,
+                                                                    rot_deg,
+                                                                );
+                                                            }
+                                                        }
+                                                        crate::model::DrawObject::StickyNote {
+                                                            x,
+                                                            y,
+                                                            width,
+                                                            height,
+                                                            color,
+                                                            ..
+                                                        } => {
+                                                            let p1 = origin
+                                                                + Vec2::new(x * scale, y * scale);
+                                                            let p2 = origin
+                                                                + Vec2::new(
+                                                                    (x + width) * scale,
+                                                                    (y + height) * scale,
+                                                                );
+                                                            let r = Rect::from_two_pos(p1, p2);
+                                                            painter.rect_filled(
+                                                                r,
+                                                                1.5,
+                                                                color.to_color32(),
+                                                            );
+                                                        }
+                                                        crate::model::DrawObject::Text {
+                                                            x,
+                                                            y,
+                                                            text,
+                                                            color,
+                                                            rotation,
+                                                            ..
+                                                        } => {
+                                                            let pos = origin
+                                                                + Vec2::new(x * scale, y * scale);
+                                                            let preview_text =
+                                                                if text.chars().count() > 8 {
+                                                                    format!(
+                                                                        "{}…",
+                                                                        text.chars()
+                                                                            .take(7)
+                                                                            .collect::<String>()
+                                                                    )
+                                                                } else {
+                                                                    text.clone()
+                                                                };
+                                                            let galley = painter.layout_no_wrap(
+                                                                preview_text,
+                                                                FontId::proportional(8.0),
+                                                                color.to_color32(),
+                                                            );
+                                                            let mut text_shape =
+                                                                egui::epaint::TextShape::new(
+                                                                    pos,
+                                                                    galley,
+                                                                    color.to_color32(),
+                                                                );
+                                                            text_shape.angle = *rotation;
+                                                            painter.add(text_shape);
+                                                        }
+                                                        crate::model::DrawObject::Connector {
+                                                            ..
+                                                        } => {}
+                                                        crate::model::DrawObject::Equation {
+                                                            x,
+                                                            y,
+                                                            color,
+                                                            ..
+                                                        } => {
+                                                            let pos = origin
+                                                                + Vec2::new(x * scale, y * scale);
+                                                            painter.text(
+                                                                pos,
+                                                                egui::Align2::LEFT_TOP,
+                                                                "∑",
+                                                                FontId::proportional(8.0),
+                                                                color.to_color32(),
+                                                            );
+                                                        }
                                                     }
-                                                    crate::model::DrawObject::Text {
-                                                        x,
-                                                        y,
-                                                        text,
-                                                        color,
-                                                        rotation,
-                                                        ..
-                                                    } => {
-                                                        let pos =
-                                                            origin + Vec2::new(x * scale, y * scale);
-                                                        let preview_text = if text.chars().count() > 8 {
-                                                            format!(
-                                                                "{}…",
-                                                                text.chars().take(7).collect::<String>()
-                                                            )
-                                                        } else {
-                                                            text.clone()
-                                                        };
-                                                        let galley = painter.layout_no_wrap(
-                                                            preview_text,
-                                                            FontId::proportional(8.0),
-                                                            color.to_color32(),
-                                                        );
-                                                        let mut text_shape = egui::epaint::TextShape::new(
-                                                            pos,
-                                                            galley,
-                                                            color.to_color32(),
-                                                        );
-                                                        text_shape.angle = *rotation;
-                                                        painter.add(text_shape);
-                                                    }
-                                                    crate::model::DrawObject::Connector { .. } => {}
-                                                    crate::model::DrawObject::Equation {
-                                                        x,
-                                                        y,
-                                                        color,
-                                                        ..
-                                                    } => {
-                                                        let pos =
-                                                            origin + Vec2::new(x * scale, y * scale);
-                                                        painter.text(
-                                                            pos,
-                                                            egui::Align2::LEFT_TOP,
-                                                            "∑",
-                                                            FontId::proportional(8.0),
-                                                            color.to_color32(),
+                                                }
+
+                                                // Bookmark badge if page is bookmarked (RustNotes ochre ribbon)
+                                                if p.bookmarked {
+                                                    let rx = rect.right() - 16.0;
+                                                    let ry = rect.top();
+                                                    let rw = 10.0_f32;
+                                                    let rh = 15.0_f32;
+                                                    painter.add(egui::Shape::convex_polygon(
+                                                        vec![
+                                                            Pos2::new(rx, ry),
+                                                            Pos2::new(rx + rw, ry),
+                                                            Pos2::new(rx + rw, ry + rh),
+                                                            Pos2::new(
+                                                                rx + rw * 0.5,
+                                                                ry + rh - 4.0,
+                                                            ),
+                                                            Pos2::new(rx, ry + rh),
+                                                        ],
+                                                        palette.ribbon,
+                                                        Stroke::NONE,
+                                                    ));
+                                                }
+
+                                                // Checkbox badge jika dalam mode multi-select
+                                                if self.thumb_select_mode {
+                                                    let is_selected =
+                                                        self.thumb_selected_pages.contains(&p_i);
+                                                    let badge_rect = Rect::from_min_size(
+                                                        rect.left_top() + Vec2::new(4.0, 4.0),
+                                                        Vec2::new(16.0, 16.0),
+                                                    );
+                                                    let badge_bg = if is_selected {
+                                                        palette.accent
+                                                    } else {
+                                                        Color32::from_rgba_unmultiplied(
+                                                            palette.bg_elevated.r(),
+                                                            palette.bg_elevated.g(),
+                                                            palette.bg_elevated.b(),
+                                                            210,
+                                                        )
+                                                    };
+                                                    painter.rect_filled(
+                                                        badge_rect, RADIUS_SM, badge_bg,
+                                                    );
+                                                    painter.rect_stroke(
+                                                        badge_rect,
+                                                        RADIUS_SM,
+                                                        Stroke::new(1.0_f32, palette.border_strong),
+                                                        StrokeKind::Outside,
+                                                    );
+                                                    if is_selected {
+                                                        icons::paint_icon(
+                                                            &painter,
+                                                            badge_rect.center(),
+                                                            11.0,
+                                                            palette.text_on_accent,
+                                                            Icon::Check,
                                                         );
                                                     }
                                                 }
-                                            }
 
-                                            // Bookmark badge if page is bookmarked (RustNotes ochre ribbon)
-                                            if p.bookmarked {
-                                                let rx = rect.right() - 16.0;
-                                                let ry = rect.top();
-                                                let rw = 10.0_f32;
-                                                let rh = 15.0_f32;
-                                                painter.add(egui::Shape::convex_polygon(
-                                                    vec![
-                                                        Pos2::new(rx, ry),
-                                                        Pos2::new(rx + rw, ry),
-                                                        Pos2::new(rx + rw, ry + rh),
-                                                        Pos2::new(rx + rw * 0.5, ry + rh - 4.0),
-                                                        Pos2::new(rx, ry + rh),
-                                                    ],
-                                                    palette.ribbon,
-                                                    Stroke::NONE,
-                                                ));
-                                            }
-
-                                            // Checkbox badge jika dalam mode multi-select
-                                            if self.thumb_select_mode {
-                                                let is_selected = self.thumb_selected_pages.contains(&p_i);
-                                                let badge_rect = Rect::from_min_size(
-                                                    rect.left_top() + Vec2::new(4.0, 4.0),
-                                                    Vec2::new(16.0, 16.0),
-                                                );
-                                                let badge_bg = if is_selected {
-                                                    palette.accent
-                                                } else {
-                                                    Color32::from_rgba_unmultiplied(
-                                                        palette.bg_elevated.r(),
-                                                        palette.bg_elevated.g(),
-                                                        palette.bg_elevated.b(),
-                                                        210,
-                                                    )
-                                                };
-                                                painter.rect_filled(badge_rect, RADIUS_SM, badge_bg);
-                                                painter.rect_stroke(
-                                                    badge_rect,
-                                                    RADIUS_SM,
-                                                    Stroke::new(1.0_f32, palette.border_strong),
-                                                    StrokeKind::Outside,
-                                                );
-                                                if is_selected {
-                                                    icons::paint_icon(
-                                                        &painter,
-                                                        badge_rect.center(),
-                                                        11.0,
-                                                        palette.text_on_accent,
-                                                        Icon::Check,
+                                                // Border highlight hanya untuk halaman aktif atau terpilih
+                                                let is_thumb_selected =
+                                                    self.thumb_selected_pages.contains(&p_i);
+                                                if is_thumb_selected || is_active {
+                                                    let border_color = if is_thumb_selected {
+                                                        palette.border_accent
+                                                    } else {
+                                                        palette.accent
+                                                    };
+                                                    painter.rect_stroke(
+                                                        rect,
+                                                        RADIUS_SM,
+                                                        Stroke::new(2.0_f32, border_color),
+                                                        StrokeKind::Outside,
                                                     );
                                                 }
-                                            }
-
-                                            // Border highlight hanya untuk halaman aktif atau terpilih
-                                            let is_thumb_selected = self.thumb_selected_pages.contains(&p_i);
-                                            if is_thumb_selected || is_active {
-                                                let border_color = if is_thumb_selected {
-                                                    palette.border_accent
-                                                } else {
-                                                    palette.accent
-                                                };
-                                                painter.rect_stroke(
-                                                    rect,
-                                                    RADIUS_SM,
-                                                    Stroke::new(2.0_f32, border_color),
-                                                    StrokeKind::Outside,
-                                                );
                                             }
 
                                             if resp.clicked() {

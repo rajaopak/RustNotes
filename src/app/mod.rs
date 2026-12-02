@@ -27,9 +27,6 @@ use std::time::Instant;
 
 impl eframe::App for RustNotesApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Fase 8.9: Aktifkan AccessKit bawaan egui untuk pembaca layar & aksesibilitas
-        ctx.enable_accesskit();
-
         // Nonaktifkan zoom UI bawaan egui (Ctrl +/-) agar navbar & toolbar tidak berubah ukuran/rusak;
         // shortcut Ctrl +/- diarahkan ke zoom kertas/kanvas di editor_view.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -52,8 +49,13 @@ impl eframe::App for RustNotesApp {
         }
         self.canvas_state.language = self.settings.language;
 
-        // Apply RustNotes theme styling (Dark / Light / System OS Windows)
-        setup_rustnotes_theme(ctx, self.settings.theme_mode);
+        // Apply RustNotes theme styling only when mode or OS theme changes
+        let resolved_is_dark =
+            resolve_theme_mode(ctx, self.settings.theme_mode) == crate::model::ThemeMode::Dark;
+        if self.last_applied_theme != Some((self.settings.theme_mode, resolved_is_dark)) {
+            setup_rustnotes_theme(ctx, self.settings.theme_mode);
+            self.last_applied_theme = Some((self.settings.theme_mode, resolved_is_dark));
+        }
 
         // Handle window close event to ensure any debounced dirty changes are flushed immediately
         if ctx.input(|i| i.viewport().close_requested()) {
@@ -114,9 +116,23 @@ impl eframe::App for RustNotesApp {
                 self.sync_library_index();
             }
 
-            // Minta repaint jika masih ada yang menunggu debounce
+            // Minta repaint tepat saat deadline debounce notebook paling awal tercapai
             if !self.dirty_notebooks.is_empty() {
-                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+                let next_wait = self
+                    .dirty_notebooks
+                    .iter()
+                    .filter_map(|id| self.last_modified.get(id))
+                    .map(|&t| {
+                        if t > now {
+                            t.duration_since(now) + debounce
+                        } else {
+                            debounce.saturating_sub(now.duration_since(t))
+                        }
+                    })
+                    .min()
+                    .unwrap_or(debounce)
+                    .max(std::time::Duration::from_millis(50));
+                ctx.request_repaint_after(next_wait);
             }
         }
 

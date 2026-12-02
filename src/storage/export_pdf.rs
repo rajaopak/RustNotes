@@ -1,4 +1,4 @@
-use super::export_png::render_page_to_rgba_image;
+use super::export_png::{EXPORT_RENDER_SCALE, render_page_to_rgba_image_with_fonts};
 use super::notebook_store::save_asset_to_notebook;
 use crate::model::{Notebook, Page, PageBackground, PageTemplate};
 use pdfium_render::prelude::*;
@@ -324,8 +324,15 @@ pub fn export_notebook_to_pdf(
         .create_new_pdf()
         .map_err(|e| format!("Gagal membuat dokumen PDF baru: {e}"))?;
 
+    let export_fonts = eframe::egui::text::Fonts::new(
+        EXPORT_RENDER_SCALE,
+        4096,
+        crate::model::build_app_font_definitions(),
+    );
+
     for (idx, page) in notebook.pages.iter().enumerate() {
-        let rgba_img = render_page_to_rgba_image(dir, &notebook.id, page)?;
+        let rgba_img =
+            render_page_to_rgba_image_with_fonts(dir, &notebook.id, page, &export_fonts)?;
         let dyn_img = image::DynamicImage::ImageRgba8(rgba_img);
 
         let w_pts = PdfPoints::new(page.width);

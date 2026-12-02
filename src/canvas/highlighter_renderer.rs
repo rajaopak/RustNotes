@@ -43,13 +43,15 @@ struct HighlighterCacheEntry {
     raster_scale_bits: u32,
     page_rect: Rect,
     texture: TextureHandle,
+    bytes: usize,
     last_used_tick: u64,
 }
 
-/// Cache tekstur coverage-mask highlighter berkapasitas terbatas (LRU) untuk menghindari
-/// rasterisasi ulang tiap frame saat tidak ada perubahan goresan atau skala.
+/// Cache tekstur coverage-mask highlighter berkapasitas terbatas (LRU & batas memori) untuk
+/// menghindari rasterisasi ulang tiap frame saat tidak ada perubahan goresan atau skala.
 pub struct HighlighterLayerCache {
     entries: HashMap<(HighlighterCacheScope, String), HighlighterCacheEntry>,
+    total_bytes: usize,
     tick: u64,
 }
 
@@ -60,22 +62,30 @@ impl Default for HighlighterLayerCache {
 }
 
 impl HighlighterLayerCache {
-    pub const MAX_ENTRIES: usize = 24;
+    pub const MAX_ENTRIES: usize = 8;
+    pub const MAX_TOTAL_BYTES: usize = 24 * 1024 * 1024;
     pub const MAX_TEXTURE_SIDE: usize = 2048;
 
     pub fn new() -> Self {
         Self {
             entries: HashMap::new(),
+            total_bytes: 0,
             tick: 0,
         }
     }
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.entries.shrink_to_fit();
+        self.total_bytes = 0;
     }
 
     pub fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    pub fn total_bytes(&self) -> usize {
+        self.total_bytes
     }
 
     pub fn is_empty(&self) -> bool {
@@ -83,18 +93,24 @@ impl HighlighterLayerCache {
     }
 
     pub fn remove_scope_page(&mut self, scope: HighlighterCacheScope, page_id: &str) {
-        self.entries.remove(&(scope, page_id.to_string()));
+        if let Some(removed) = self.entries.remove(&(scope, page_id.to_string())) {
+            self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
+        }
     }
 
     fn evict_lru_if_needed(&mut self) {
-        while self.entries.len() > Self::MAX_ENTRIES {
+        while self.entries.len() > Self::MAX_ENTRIES
+            || (self.entries.len() > 1 && self.total_bytes > Self::MAX_TOTAL_BYTES)
+        {
             if let Some(oldest_key) = self
                 .entries
                 .iter()
                 .min_by_key(|(_, entry)| entry.last_used_tick)
                 .map(|(k, _)| k.clone())
             {
-                self.entries.remove(&oldest_key);
+                if let Some(removed) = self.entries.remove(&oldest_key) {
+                    self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
+                }
             } else {
                 break;
             }
@@ -318,13 +334,22 @@ pub fn build_highlighter_layer_shape(
         smoothing_steps,
     );
 
+    let new_bytes = tex_w.saturating_mul(tex_h).saturating_mul(4);
     let tex_id = if let Some(entry) = cache.entries.get_mut(&cache_key) {
+        let old_bytes = entry.bytes;
         entry.content_hash = content_hash;
         entry.raster_scale_bits = raster_scale_bits;
         entry.page_rect = aligned_page_rect;
+        entry.bytes = new_bytes;
         entry.last_used_tick = current_tick;
         entry.texture.set(color_image, TextureOptions::LINEAR);
-        entry.texture.id()
+        cache.total_bytes = cache
+            .total_bytes
+            .saturating_sub(old_bytes)
+            .saturating_add(new_bytes);
+        let tex_id = entry.texture.id();
+        cache.evict_lru_if_needed();
+        tex_id
     } else {
         let tex_name = format!("hl_{}_{}", scope.label(), page.id);
         let handle = ctx.load_texture(tex_name, color_image, TextureOptions::LINEAR);
@@ -336,9 +361,11 @@ pub fn build_highlighter_layer_shape(
                 raster_scale_bits,
                 page_rect: aligned_page_rect,
                 texture: handle,
+                bytes: new_bytes,
                 last_used_tick: current_tick,
             },
         );
+        cache.total_bytes = cache.total_bytes.saturating_add(new_bytes);
         cache.evict_lru_if_needed();
         tex_id
     };

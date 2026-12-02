@@ -1173,12 +1173,8 @@ fn test_canvas_state_texture_cache_isolated_per_notebook() {
     let asset_id = "image_common.png";
 
     // Insert handle1 for nb1 and handle2 for nb2
-    state
-        .texture_cache
-        .insert((nb1.to_string(), asset_id.to_string()), handle1);
-    state
-        .texture_cache
-        .insert((nb2.to_string(), asset_id.to_string()), handle2);
+    state.insert_texture_entry(nb1, asset_id, handle1);
+    state.insert_texture_entry(nb2, asset_id, handle2);
 
     // Saat active notebook adalah nb1
     state.active_notebook_id = Some(nb1.to_string());
@@ -7149,4 +7145,103 @@ fn test_equation_modal_insert_switches_to_lasso_and_allows_move_and_resize() {
         small_scale < 0.8 && small_w < base_w * 0.8 && small_h < base_h * 0.8,
         "Data graph must physically shrink when scaled down: scale={small_scale}, w={small_w} vs base_w={base_w}"
     );
+}
+
+#[test]
+fn test_texture_cache_byte_budget_lru_and_release_editor_caches() {
+    let mut state = CanvasState::default();
+    let ctx = egui::Context::default();
+
+    // 2048 x 2048 RGBA8 = 16 MB per texture
+    let big_img = egui::ColorImage::new([2048, 2048], Color32::WHITE);
+    let h1 = ctx.load_texture("big1", big_img.clone(), Default::default());
+    let h2 = ctx.load_texture("big2", big_img.clone(), Default::default());
+    let h3 = ctx.load_texture("big3", big_img, Default::default());
+
+    state.insert_texture_entry("nb", "a1", h1);
+    state.insert_texture_entry("nb", "a2", h2);
+    assert_eq!(state.texture_cache.len(), 2);
+    assert_eq!(state.texture_cache_bytes, 32 * 1024 * 1024);
+
+    // Memasukkan tekstur ke-3 (16 MB) harus menggusur a1 (LRU) agar tetap <= 32 MB
+    state.insert_texture_entry("nb", "a3", h3);
+    assert!(
+        state.texture_cache_bytes <= CanvasState::MAX_TEXTURE_CACHE_BYTES,
+        "texture_cache_bytes={} exceeded limit",
+        state.texture_cache_bytes
+    );
+    assert!(state.get_texture_for_notebook("nb", "a1").is_none());
+    assert!(state.get_texture_for_notebook("nb", "a2").is_some());
+    assert!(state.get_texture_for_notebook("nb", "a3").is_some());
+
+    // release_editor_caches wajib mengosongkan seluruh cache editor dan byte counter
+    state
+        .failed_texture_loads
+        .insert(("nb".into(), "bad".into()));
+    state.release_editor_caches();
+    assert!(state.texture_cache.is_empty());
+    assert_eq!(state.texture_cache_bytes, 0);
+    assert!(state.failed_texture_loads.is_empty());
+    assert!(state.mesh_cache.is_empty());
+    assert!(state.highlighter_cache.is_empty());
+}
+
+#[test]
+fn test_highlighter_cache_enforces_entry_and_byte_budget() {
+    use super::highlighter_renderer::{HighlighterCacheScope, build_highlighter_layer_shape};
+
+    let ctx = egui::Context::default();
+    let mut cache = super::HighlighterLayerCache::new();
+
+    // 9 halaman kecil -> dibatasi maksimal 8 entri
+    for i in 0..9 {
+        let mut p = Page::new(PageTemplate::Blank);
+        p.id = format!("hl-small-{i}");
+        p.objects.push(DrawObject::Stroke {
+            id: format!("s-{i}"),
+            points: vec![
+                StrokePoint::new(10.0, 10.0, 1.0),
+                StrokePoint::new(100.0, 100.0, 1.0),
+            ],
+            color: ColorData::from(Color32::YELLOW),
+            width: 12.0,
+            is_highlighter: true,
+            style: StrokeStyle::Solid,
+        });
+        let page_rect = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(p.width, p.height));
+        let _ = build_highlighter_layer_shape(
+            &ctx,
+            HighlighterCacheScope::MainCanvas,
+            &p,
+            None,
+            &mut cache,
+            0.35,
+            0,
+            1.0,
+            page_rect,
+            page_rect,
+            page_rect,
+            |pt| pt,
+        );
+    }
+    assert!(cache.len() <= super::HighlighterLayerCache::MAX_ENTRIES);
+    assert!(cache.total_bytes() <= super::HighlighterLayerCache::MAX_TOTAL_BYTES);
+    cache.clear();
+    assert_eq!(cache.total_bytes(), 0);
+    assert!(cache.is_empty());
+}
+
+#[test]
+fn test_build_app_font_definitions_excludes_heavy_emoji_font() {
+    let defs = crate::model::build_app_font_definitions();
+    assert!(
+        !defs.font_data.contains_key("seguiemj"),
+        "seguiemj.ttf (12MB) should not be loaded at startup"
+    );
+    assert!(defs.families.contains_key(&egui::FontFamily::Name(
+        crate::model::FONT_FAMILY_SERIF.into()
+    )));
+    assert!(defs.families.contains_key(&egui::FontFamily::Name(
+        crate::model::FONT_FAMILY_UI_MEDIUM.into()
+    )));
 }
