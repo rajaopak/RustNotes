@@ -131,3 +131,84 @@ fn test_borderless_chrome_visuals_and_opaque_divider_tokens() {
         assert_eq!(s.visuals.widgets.active.bg_stroke, Stroke::NONE);
     }
 }
+
+#[test]
+fn test_selection_and_widget_text_colors_are_opaque_and_high_contrast() {
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        let pal = UiPalette::from_mode(mode);
+        let ctx = egui::Context::default();
+        let out = ctx.run(Default::default(), |ctx| {
+            setup_rustnotes_theme(ctx, mode);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let _ = ui.selectable_label(true, "Scroll");
+                let _ = ui.selectable_label(false, "Single");
+            });
+        });
+
+        let s = ctx.style();
+        assert_eq!(s.visuals.selection.stroke.color, pal.accent_text);
+        assert_eq!(s.visuals.selection.stroke.color.a(), 255);
+        assert!(s.visuals.selection.stroke.width > 0.0);
+        assert!(
+            rgb_contrast_distance(
+                s.visuals.selection.stroke.color,
+                s.visuals.selection.bg_fill
+            ) > 250,
+            "Selected label text color must clearly contrast with selection bg_fill in {mode:?}"
+        );
+
+        for (state_name, wv) in [
+            ("noninteractive", s.visuals.widgets.noninteractive),
+            ("inactive", s.visuals.widgets.inactive),
+            ("hovered", s.visuals.widgets.hovered),
+            ("active", s.visuals.widgets.active),
+            ("open", s.visuals.widgets.open),
+        ] {
+            assert_eq!(
+                wv.fg_stroke.color.a(),
+                255,
+                "{state_name} widget fg_stroke must be opaque in {mode:?}"
+            );
+            assert!(
+                rgb_contrast_distance(wv.fg_stroke.color, wv.weak_bg_fill) > 250,
+                "{state_name} fg_stroke must contrast with weak_bg_fill in {mode:?}"
+            );
+            assert!(
+                rgb_contrast_distance(wv.fg_stroke.color, wv.bg_fill) > 250,
+                "{state_name} fg_stroke must contrast with bg_fill in {mode:?}"
+            );
+        }
+
+        let mut saw_scroll_text = false;
+        let mut saw_single_text = false;
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(text_shape) = &clipped.shape {
+                let label = text_shape.galley.text();
+                let rendered_col = text_shape
+                    .override_text_color
+                    .filter(|c| *c != Color32::TRANSPARENT)
+                    .unwrap_or(text_shape.fallback_color);
+                if label == "Scroll" {
+                    saw_scroll_text = true;
+                    assert_eq!(
+                        rendered_col.a(),
+                        255,
+                        "Selected selectable_label 'Scroll' text must be opaque in {mode:?}"
+                    );
+                    assert!(
+                        rgb_contrast_distance(rendered_col, s.visuals.selection.bg_fill) > 250,
+                        "Selected 'Scroll' text must contrast with selection fill in {mode:?}"
+                    );
+                } else if label == "Single" {
+                    saw_single_text = true;
+                    assert_eq!(
+                        rendered_col.a(),
+                        255,
+                        "Unselected selectable_label 'Single' text must be opaque in {mode:?}"
+                    );
+                }
+            }
+        }
+        assert!(saw_scroll_text && saw_single_text);
+    }
+}

@@ -59,7 +59,9 @@ pub fn setup_rustnotes_theme(ctx: &egui::Context, theme_mode: ThemeMode) {
     visuals.widgets.open.corner_radius = btn_radius;
 
     visuals.selection.bg_fill = p.accent_soft_bg;
-    visuals.selection.stroke = Stroke::NONE;
+    // In egui, `selection.stroke.color` drives `fg_stroke` / `text_color()` for selected
+    // `SelectableLabel` / `selectable_value` widgets (while `bg_stroke` stays borderless).
+    visuals.selection.stroke = Stroke::new(1.0_f32, p.accent_text);
 
     let heading_family = ui_medium_family(ctx);
 
