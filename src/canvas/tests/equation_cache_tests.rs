@@ -542,3 +542,88 @@ fn test_selection_data_empty_fast_path() {
     assert!(!sel.any_locked);
     assert!(!sel.all_locked);
 }
+
+#[test]
+fn test_draw_paper_pattern_pixel_snapped_prevents_subpixel_dropout() {
+    let ctx = egui::Context::default();
+    let templates = [
+        PageTemplate::GridFine,
+        PageTemplate::Grid,
+        PageTemplate::Ruled,
+        PageTemplate::DottedFine,
+        PageTemplate::Isometric,
+        PageTemplate::Cornell,
+    ];
+    let zooms = [0.40_f32, 0.73_f32, 0.95_f32, 1.08_f32, 1.37_f32];
+    let ppp = 1.0_f32;
+
+    for &zoom in &zooms {
+        for tmpl in templates {
+            let page_rect =
+                egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(595.0 * zoom, 842.0 * zoom));
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(1280.0, 1400.0),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let painter = ui.painter_at(page_rect);
+                    crate::canvas::draw_paper_pattern(&painter, page_rect, tmpl, zoom);
+                });
+            });
+            let mut quad_count = 0usize;
+            for clipped in &out.shapes {
+                if let egui::Shape::Mesh(m) = &clipped.shape {
+                    assert_eq!(m.vertices.len() % 4, 0);
+                    for quad in m.vertices.as_chunks::<4>().0 {
+                        quad_count += 1;
+                        let min_x = quad[0].pos.x;
+                        let min_y = quad[0].pos.y;
+                        let max_x = quad[2].pos.x;
+                        let max_y = quad[2].pos.y;
+                        let w = max_x - min_x;
+                        let h = max_y - min_y;
+                        assert!(
+                            w >= (1.0 / ppp) - 1e-4 && h >= (1.0 / ppp) - 1e-4,
+                            "{tmpl:?} at zoom {zoom} emitted subpixel quad {w}x{h}"
+                        );
+                        if matches!(tmpl, PageTemplate::DottedFine | PageTemplate::Isometric) {
+                            assert!(
+                                (min_x * ppp - (min_x * ppp).round()).abs() < 1e-3,
+                                "dot x={min_x} must snap to pixel boundary"
+                            );
+                            assert!(
+                                (min_y * ppp - (min_y * ppp).round()).abs() < 1e-3,
+                                "dot y={min_y} must snap to pixel boundary"
+                            );
+                        } else if w >= h {
+                            assert!(
+                                (min_y * ppp - (min_y * ppp).round()).abs() < 1e-3,
+                                "horizontal line y={min_y} must snap to pixel boundary"
+                            );
+                        } else {
+                            assert!(
+                                (min_x * ppp - (min_x * ppp).round()).abs() < 1e-3,
+                                "vertical line x={min_x} must snap to pixel boundary"
+                            );
+                        }
+                    }
+                }
+            }
+            assert!(
+                quad_count > 0,
+                "{tmpl:?} at zoom {zoom} must emit snapped quads"
+            );
+            if matches!(tmpl, PageTemplate::GridFine) && (zoom - 0.95).abs() < 1e-3 {
+                // On A4 595x842 with 15pt GridFine, expect ~38 vertical + ~55 horizontal lines (>= 90 quads)
+                assert!(
+                    quad_count >= 90,
+                    "GridFine at zoom 0.95 must not skip lines; got {quad_count} quads"
+                );
+            }
+        }
+    }
+}

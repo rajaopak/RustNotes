@@ -32,9 +32,31 @@ fn scale_alpha(color: Color32, factor: f32) -> Color32 {
             color.r(),
             color.g(),
             color.b(),
-            ((color.a() as f32) * factor).round().clamp(16.0, 255.0) as u8,
+            ((color.a() as f32) * factor).round().clamp(8.0, 255.0) as u8,
         )
     }
+}
+
+/// Membulatkan rentang garis/titik tipis agar sejajar batas piksel fisik dan selalu memiliki
+/// ketebalan minimal 1 piksel fisik dengan kompensasi alpha, mencegah ilusi garis hilang-muncul.
+#[inline]
+pub(crate) fn snap_hairline_span(
+    center: f32,
+    logical_thickness: f32,
+    ppp: f32,
+    color: Color32,
+) -> (f32, f32, Color32) {
+    let ppp = ppp.max(1.0);
+    let phys_w = (logical_thickness * ppp).max(0.05);
+    let (snapped_phys_w, alpha_scale) = if phys_w < 1.0 {
+        (1.0, phys_w)
+    } else {
+        (phys_w.round().max(1.0), 1.0)
+    };
+    let actual_w = snapped_phys_w / ppp;
+    let start = ((center - actual_w * 0.5) * ppp).round() / ppp;
+    let end = start + actual_w;
+    (start, end, scale_alpha(color, alpha_scale))
 }
 
 #[inline]
@@ -74,10 +96,27 @@ pub(crate) fn push_axis_rect_to_mesh(
 }
 
 #[inline]
-pub(crate) fn push_dot_to_mesh(mesh: &mut Mesh, cx: f32, cy: f32, radius: f32, color: Color32) {
-    let r = radius.max(0.55);
+pub(crate) fn push_dot_to_mesh(
+    mesh: &mut Mesh,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    ppp: f32,
+    color: Color32,
+) {
+    let r = radius.max(0.35);
     if r <= 1.8 {
-        push_axis_rect_to_mesh(mesh, cx - r, cy - r, cx + r, cy + r, color);
+        let ppp = ppp.max(1.0);
+        let diam_logical = (r * 2.0).max(0.5);
+        let diam_phys = diam_logical * ppp;
+        let alpha_cov = if diam_phys < 1.0 {
+            diam_phys * diam_phys
+        } else {
+            1.0
+        };
+        let (x0, x1, _) = snap_hairline_span(cx, diam_logical, ppp, color);
+        let (y0, y1, _) = snap_hairline_span(cy, diam_logical, ppp, color);
+        push_axis_rect_to_mesh(mesh, x0, y0, x1, y1, scale_alpha(color, alpha_cov));
         return;
     }
     const SEGMENTS: usize = 8;
@@ -185,6 +224,7 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
     if matches!(template, PageTemplate::Blank) {
         return;
     }
+    let ppp = painter.ctx().pixels_per_point().max(1.0);
     let spacing = (30.0 * zoom).max(0.5);
     let vis = rect.intersect(painter.clip_rect().expand(spacing * 1.5));
     if !vis.is_positive() {
@@ -195,7 +235,7 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
     let mut mesh = Mesh::default();
 
     let add_horiz_lines =
-        |mesh: &mut Mesh, start_y: f32, end_y: f32, step_y: f32, half_t: f32, col: Color32| {
+        |mesh: &mut Mesh, start_y: f32, end_y: f32, step_y: f32, thickness: f32, col: Color32| {
             let x0 = vis.left().max(rect.left());
             let x1 = vis.right().min(rect.right());
             if x1 <= x0 || end_y <= start_y {
@@ -206,13 +246,14 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             mesh.indices.reserve(est_rows * 6);
             let mut y = start_y;
             while y < end_y {
-                push_axis_rect_to_mesh(mesh, x0, y - half_t, x1, y + half_t, col);
+                let (y0, y1, eff_col) = snap_hairline_span(y, thickness, ppp, col);
+                push_axis_rect_to_mesh(mesh, x0, y0, x1, y1, eff_col);
                 y += step_y;
             }
         };
 
     let add_vert_lines =
-        |mesh: &mut Mesh, start_x: f32, end_x: f32, step_x: f32, half_t: f32, col: Color32| {
+        |mesh: &mut Mesh, start_x: f32, end_x: f32, step_x: f32, thickness: f32, col: Color32| {
             let y0 = vis.top().max(rect.top());
             let y1 = vis.bottom().min(rect.bottom());
             if y1 <= y0 || end_x <= start_x {
@@ -223,7 +264,8 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             mesh.indices.reserve(est_cols * 6);
             let mut x = start_x;
             while x < end_x {
-                push_axis_rect_to_mesh(mesh, x - half_t, y0, x + half_t, y1, col);
+                let (x0, x1, eff_col) = snap_hairline_span(x, thickness, ppp, col);
+                push_axis_rect_to_mesh(mesh, x0, y0, x1, y1, eff_col);
                 x += step_x;
             }
         };
@@ -239,7 +281,7 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
                 y_start,
                 y_end,
                 sp,
-                0.4,
+                0.8,
                 scale_alpha(line_color, af),
             );
         }
@@ -252,7 +294,7 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
                 y_start,
                 y_end,
                 sp,
-                0.35,
+                0.7,
                 scale_alpha(line_color, af),
             );
         }
@@ -265,7 +307,7 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
                 y_start,
                 y_end,
                 sp,
-                0.425,
+                0.85,
                 scale_alpha(line_color, af),
             );
         }
@@ -274,23 +316,23 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             let col = scale_alpha(line_color, af);
             let (y_start, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
-            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.4, col);
+            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.8, col);
             let (x_start, x_end) =
                 visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
-            add_vert_lines(&mut mesh, x_start, x_end, sp, 0.4, col);
+            add_vert_lines(&mut mesh, x_start, x_end, sp, 0.8, col);
         }
         PageTemplate::GridFine => {
-            let (sp, af) = adaptive_pattern_step(15.0, zoom, 7.0);
+            let (sp, af) = adaptive_pattern_step(15.0, zoom, 5.0);
             let col = scale_alpha(line_color, af);
             let (y_start, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
-            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.3, col);
+            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.6, col);
             let (x_start, x_end) =
                 visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
-            add_vert_lines(&mut mesh, x_start, x_end, sp, 0.3, col);
+            add_vert_lines(&mut mesh, x_start, x_end, sp, 0.6, col);
         }
         PageTemplate::Dotted => {
-            let (sp, af) = adaptive_pattern_step(30.0, zoom, 7.0);
+            let (sp, af) = adaptive_pattern_step(30.0, zoom, 5.0);
             let col = scale_alpha(dot_col, af);
             let (mut y, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
@@ -305,14 +347,14 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             while y < y_end {
                 let mut x = x_start;
                 while x < x_end {
-                    push_dot_to_mesh(&mut mesh, x, y, 1.0, col);
+                    push_dot_to_mesh(&mut mesh, x, y, 1.0, ppp, col);
                     x += sp;
                 }
                 y += sp;
             }
         }
         PageTemplate::DottedFine => {
-            let (sp, af) = adaptive_pattern_step(15.0, zoom, 7.0);
+            let (sp, af) = adaptive_pattern_step(15.0, zoom, 5.0);
             let col = scale_alpha(dot_col, af);
             let (mut y, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
@@ -327,14 +369,14 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             while y < y_end {
                 let mut x = x_start;
                 while x < x_end {
-                    push_dot_to_mesh(&mut mesh, x, y, 0.75, col);
+                    push_dot_to_mesh(&mut mesh, x, y, 0.75, ppp, col);
                     x += sp;
                 }
                 y += sp;
             }
         }
         PageTemplate::Isometric => {
-            let (dx, af) = adaptive_pattern_step(30.0, zoom, 7.0);
+            let (dx, af) = adaptive_pattern_step(30.0, zoom, 5.0);
             let dy = (dx * 0.8660254).max(0.5);
             let col = scale_alpha(dot_col, af);
             let start_k = ((vis.top() - rect.top()) / dy).floor().max(1.0) as usize;
@@ -355,7 +397,7 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
                 let first_xk = ((vis_x_min - x_origin) / dx).floor().max(1.0);
                 let mut x = x_origin + first_xk * dx;
                 while x < x_end {
-                    push_dot_to_mesh(&mut mesh, x, y, 0.9, col);
+                    push_dot_to_mesh(&mut mesh, x, y, 0.9, ppp, col);
                     x += dx;
                 }
                 y += dy;
@@ -374,25 +416,20 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
                 .max(1.0);
             let y_start = rect.top() + spacing * 0.5 + start_k * sp;
             let y_end = vis.bottom().min(summary_y);
-            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.4, ruled_col);
+            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.8, ruled_col);
 
             // Cue vertical line & Summary horizontal line
+            let (cx0, cx1, cue_eff) = snap_hairline_span(cue_x, 1.5, ppp, guide_col);
             push_axis_rect_to_mesh(
                 &mut mesh,
-                cue_x - 0.75,
+                cx0,
                 rect.top() + rect.height() * 0.04,
-                cue_x + 0.75,
+                cx1,
                 summary_y,
-                guide_col,
+                cue_eff,
             );
-            push_axis_rect_to_mesh(
-                &mut mesh,
-                rect.left(),
-                summary_y - 0.75,
-                rect.right(),
-                summary_y + 0.75,
-                guide_col,
-            );
+            let (sy0, sy1, sum_eff) = snap_hairline_span(summary_y, 1.5, ppp, guide_col);
+            push_axis_rect_to_mesh(&mut mesh, rect.left(), sy0, rect.right(), sy1, sum_eff);
         }
     }
 
