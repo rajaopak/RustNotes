@@ -18,6 +18,23 @@
   #define MyAppVersionNumeric Copy(MyAppVersionNumeric, 1, Pos("-", MyAppVersionNumeric) - 1)
 #endif
 
+#define MyAppName "RustNotes"
+#define MyAppPublisher "RustNotes Contributors"
+#define MyAppURL "https://github.com/rajaopak/RustNotes"
+#define MyAppExeName "rustnotes.exe"
+#define MyAssocFileExt ".rnote"
+#define MyAssocKey StringChange(MyAppName, " ", "") + MyAssocFileExt
+#define MyAssocName MyAppName + " Document"
+
+; Guarantee rustnotes.exe is present at compile time (supports relative or absolute BuildDir)
+#if FileExists(AddBackslash(BuildDir) + MyAppExeName)
+  #define ExeSource AddBackslash(BuildDir) + MyAppExeName
+#elif FileExists(AddBackslash(SourcePath) + AddBackslash(BuildDir) + MyAppExeName)
+  #define ExeSource AddBackslash(SourcePath) + AddBackslash(BuildDir) + MyAppExeName
+#else
+  #error "Required rustnotes.exe was not found in BuildDir. Run 'cargo build --release' before compiling the installer."
+#endif
+
 ; Guarantee pdfium.dll is included at compile time (never build an installer without PDF support)
 #if FileExists(AddBackslash(BuildDir) + "pdfium.dll")
   #define PdfiumSource AddBackslash(BuildDir) + "pdfium.dll"
@@ -28,14 +45,6 @@
 #else
   #error "Required pdfium.dll was not found in BuildDir or repository root. Cannot build RustNotes installer without PDF library."
 #endif
-
-#define MyAppName "RustNotes"
-#define MyAppPublisher "RustNotes Contributors"
-#define MyAppURL "https://github.com/rajaopak/RustNotes"
-#define MyAppExeName "rustnotes.exe"
-#define MyAssocFileExt ".rnote"
-#define MyAssocKey StringChange(MyAppName, " ", "") + MyAssocFileExt
-#define MyAssocName MyAppName + " Document"
 
 [Setup]
 AppId={{D37F8E45-926B-4D3C-85AA-A4F1D7728B48}
@@ -77,7 +86,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#BuildDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion restartreplace
+Source: "{#ExeSource}"; DestDir: "{app}"; Flags: ignoreversion restartreplace
 Source: "{#PdfiumSource}"; DestDir: "{app}"; Flags: ignoreversion restartreplace
 Source: "..\assets\icon.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\assets\icon.png"; DestDir: "{app}\assets"; Flags: ignoreversion
@@ -437,7 +446,7 @@ begin
   if ExistingDir <> '' then
     LocationText := ExistingDir
   else
-    LocationText := '(direktori instalasi standar)';
+    LocationText := '(standard install directory)';
 
   UserDataDir := ExpandConstant('{localappdata}\RustNotes');
   Cmp := CompareSemVer('{#MyAppVersion}', ExistingVersion);
@@ -449,12 +458,12 @@ begin
     if not WizardSilent then
     begin
       Msg :=
-        'PERINGATAN: Versi installer tidak mutakhir (outdated)!' + #13#10#13#10 +
-        'RustNotes versi lebih baru (v' + ExistingVersion + ') sudah terpasang di:' + #13#10 +
+        'WARNING: Outdated installer version!' + #13#10#13#10 +
+        'A newer version of RustNotes (v' + ExistingVersion + ') is already installed at:' + #13#10 +
         '  ' + LocationText + #13#10#13#10 +
-        'Installer ini adalah versi lebih lama (v{#MyAppVersion}).' + #13#10 +
-        'Demi menghindari bug dan masalah kompatibilitas catatan, JANGAN menjalankan installer versi lama di atas versi yang lebih baru.' + #13#10#13#10 +
-        'Instalasi dibatalkan secara otomatis.';
+        'This installer is an older version (v{#MyAppVersion}).' + #13#10 +
+        'To avoid bugs and notebook compatibility issues, DO NOT run an older installer over a newer installation.' + #13#10#13#10 +
+        'Setup will now cancel automatically.';
       MsgBox(Msg, mbCriticalError, MB_OK);
     end;
     Result := False;
@@ -470,10 +479,10 @@ begin
       if not WizardSilent then
       begin
         Msg :=
-          'RustNotes v' + ExistingVersion + ' sudah terpasang di Windows Anda.' + #13#10#13#10 +
-          'Lokasi terpasang: ' + LocationText + #13#10 +
-          'Data catatan Anda di ' + UserDataDir + ' tetap aman.' + #13#10#13#10 +
-          'Tidak diperlukan pembaruan atau instalasi ulang.';
+          'RustNotes v' + ExistingVersion + ' is already installed on Windows.' + #13#10#13#10 +
+          'Installed location: ' + LocationText + #13#10 +
+          'Your notes in ' + UserDataDir + ' remain safe.' + #13#10#13#10 +
+          'No update or reinstallation is needed.';
         MsgBox(Msg, mbInformation, MB_OK);
       end;
       Result := False;
@@ -492,9 +501,9 @@ begin
     if ExistingIsMachine and (not IsAdminInstallMode) then
     begin
       Msg :=
-        'RustNotes v' + ExistingVersion + ' saat ini terpasang untuk semua pengguna (Administrator) di:' + #13#10 +
+        'RustNotes v' + ExistingVersion + ' is currently installed for all users (Administrator) at:' + #13#10 +
         '  ' + LocationText + #13#10#13#10 +
-        'Untuk memperbarui ke v{#MyAppVersion} di lokasi yang sama tanpa menduplikasi instalasi, silakan jalankan ulang installer dan pilih "Install for all users".';
+        'To update to v{#MyAppVersion} in the same location without duplicating the installation, re-run Setup and choose "Install for all users".';
       MsgBox(Msg, mbInformation, MB_OK);
       Result := False;
       Exit;
@@ -503,24 +512,24 @@ begin
     if (not ExistingIsMachine) and IsAdminInstallMode then
     begin
       Msg :=
-        'RustNotes v' + ExistingVersion + ' saat ini terpasang khusus untuk pengguna ini (Current User) di:' + #13#10 +
+        'RustNotes v' + ExistingVersion + ' is currently installed for the current user only at:' + #13#10 +
         '  ' + LocationText + #13#10#13#10 +
-        'Untuk memperbarui ke v{#MyAppVersion} di lokasi yang sama tanpa menduplikasi instalasi, silakan jalankan ulang installer dan pilih "Install for me only".';
+        'To update to v{#MyAppVersion} in the same location without duplicating the installation, re-run Setup and choose "Install for me only".';
       MsgBox(Msg, mbInformation, MB_OK);
       Result := False;
       Exit;
     end;
 
     Msg :=
-      'Pembaruan RustNotes Terdeteksi' + #13#10#13#10 +
-      'Versi terpasang : v' + ExistingVersion + #13#10 +
-      'Versi installer : v{#MyAppVersion}' + #13#10 +
-      'Lokasi aplikasi : ' + LocationText + #13#10#13#10 +
-      'Installer akan memperbarui aplikasi dan pustaka PDF (pdfium.dll) ke versi terbaru.' + #13#10 +
-      'Semua catatan (notes), pengaturan, dan template Anda di:' + #13#10 +
+      'RustNotes Update Detected' + #13#10#13#10 +
+      'Installed version : v' + ExistingVersion + #13#10 +
+      'Installer version : v{#MyAppVersion}' + #13#10 +
+      'Install location  : ' + LocationText + #13#10#13#10 +
+      'Setup will update the application and PDF library (pdfium.dll) in-place.' + #13#10 +
+      'Your notebooks, settings, and custom templates in:' + #13#10 +
       '  ' + UserDataDir + #13#10 +
-      'TIDAK akan dihapus atau diubah.' + #13#10#13#10 +
-      'Lanjutkan pembaruan sekarang?';
+      'will NOT be modified or deleted.' + #13#10#13#10 +
+      'Continue updating now?';
     if MsgBox(Msg, mbConfirmation, MB_YESNO or MB_DEFBUTTON1) <> IDYES then
     begin
       Result := False;
@@ -538,11 +547,11 @@ begin
   if IsUpgradeMode then
   begin
     WizardForm.WelcomeLabel1.Caption :=
-      'Memperbarui RustNotes ke v{#MyAppVersion}';
+      'Updating RustNotes to v{#MyAppVersion}';
     WizardForm.WelcomeLabel2.Caption :=
-      'Installer akan memperbarui RustNotes dari v' + ExistingVersion + ' ke v{#MyAppVersion} (termasuk pustaka PDFium).' + #13#10#13#10 +
-      'Semua catatan, pengaturan, dan template Anda di %LOCALAPPDATA%\RustNotes tetap aman dan tidak tersentuh.' + #13#10#13#10 +
-      'Klik Next untuk melanjutkan pembaruan.';
+      'Setup will update RustNotes from v' + ExistingVersion + ' to v{#MyAppVersion} (including PDFium).' + #13#10#13#10 +
+      'All of your notebooks, settings, and templates in %LOCALAPPDATA%\RustNotes remain completely safe.' + #13#10#13#10 +
+      'Click Next to continue the update.';
   end;
 end;
 

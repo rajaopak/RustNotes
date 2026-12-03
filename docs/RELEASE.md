@@ -43,10 +43,11 @@ cargo test
 # 2. Build Portable ZIP (dist/RustNotes-Portable.zip) and validate runtime
 .\package_portable.ps1
 
-# 3. Build Windows Installer (dist/RustNotes-Setup.exe) — requires Inno Setup 6
-iscc installer\rustnotes.iss
+# 3. Build & lifecycle-verify Windows Installer (dist/RustNotes-Setup.exe) — requires Inno Setup 6
+.\scripts\build_installer.ps1 -Verify
 
-# 4. Run Automated Lifecycle Smoke Test (fresh install, same-version notice, downgrade guard, upgrade + notes preservation + pdfium.dll)
+# Or compile & run the lifecycle smoke test manually:
+iscc installer\rustnotes.iss
 .\scripts\verify_installer.ps1 -InstallerPath "dist\RustNotes-Setup.exe"
 ```
 

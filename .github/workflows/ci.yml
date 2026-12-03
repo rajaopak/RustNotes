@@ -60,4 +60,5 @@ jobs:
             pdfium.dll
             assets/icon.ico
             assets/icon.png
-            RUSTNOTES.md
+            LICENSE
+            README.md
