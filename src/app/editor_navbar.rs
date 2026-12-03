@@ -141,6 +141,8 @@ impl RustNotesApp {
                                 palette.accent_soft_bg
                             } else if hovered {
                                 palette.btn_neutral_hover
+                            } else if palette.is_low_alpha_surface() {
+                                palette.btn_neutral_bg
                             } else {
                                 Color32::TRANSPARENT
                             };
@@ -310,16 +312,18 @@ impl RustNotesApp {
                             self.mark_dirty(&notebook_id);
                         }
 
-                        let div_top = ui.cursor().top() + 5.0;
-                        let div_bot = ui.cursor().bottom().max(div_top + 22.0) - 5.0;
-                        let div_left_x = ui.cursor().min.x + 3.0;
-                        ui.painter().line_segment(
-                            [
-                                Pos2::new(div_left_x, div_top),
-                                Pos2::new(div_left_x, div_bot),
-                            ],
-                            Stroke::new(1.0_f32, palette.border_subtle),
-                        );
+                        if !palette.is_low_alpha_surface() {
+                            let div_top = ui.cursor().top() + 5.0;
+                            let div_bot = ui.cursor().bottom().max(div_top + 22.0) - 5.0;
+                            let div_left_x = ui.cursor().min.x + 3.0;
+                            ui.painter().line_segment(
+                                [
+                                    Pos2::new(div_left_x, div_top),
+                                    Pos2::new(div_left_x, div_bot),
+                                ],
+                                Stroke::new(1.0_f32, palette.border_subtle),
+                            );
+                        }
                         ui.add_space(SPACE_SM);
                         let left_end_x = ui.cursor().min.x;
 

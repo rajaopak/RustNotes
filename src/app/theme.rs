@@ -234,9 +234,24 @@ impl UiPalette {
         }
     }
 
-    /// Menurunkan palet khusus bilah navbar editor dengan kontras otomatis berdasarkan luminansi
-    /// warna aksen. Saat `accent_enabled == false`, mengembalikan palet tema dasar (`base`).
+    /// Bernilai `true` apabila permukaan bilah sangat transparan (`A < 90`, bukan aditif warna)
+    /// sehingga tombol/chip memerlukan *frosted contrast backdrop* agar terbaca di atas kertas putih.
+    pub fn is_low_alpha_surface(&self) -> bool {
+        let is_true_additive =
+            self.bg_elevated.is_additive() && self.bg_elevated != Color32::TRANSPARENT;
+        !is_true_additive && self.bg_elevated.a() < 90
+    }
+
+    /// Menurunkan palet khusus bilah navbar editor (alias ke [`UiPalette::for_editor_surface`]).
     pub fn for_editor_navbar(base: &Self, accent_enabled: bool, accent_color: Color32) -> Self {
+        Self::for_editor_surface(base, accent_enabled, accent_color)
+    }
+
+    /// Menurunkan palet khusus permukaan bilah/kontrol editor dengan kontras otomatis berdasarkan luminansi
+    /// warna aksen, transisi alpha premultiplied kontinu (`A = 254` mulus dengan `A = 255`), serta
+    /// *frosted contrast chips* ketika alpha sangat rendah (`A < 90` hingga `A = 0`).
+    /// Saat `accent_enabled == false`, mengembalikan palet tema dasar (`base`).
+    pub fn for_editor_surface(base: &Self, accent_enabled: bool, accent_color: Color32) -> Self {
         if !accent_enabled {
             return *base;
         }
@@ -249,75 +264,153 @@ impl UiPalette {
         } else {
             accent_color.a() as f32 / 255.0
         };
+        let frosted_t = if is_true_additive {
+            0.0
+        } else {
+            ((0.35 - alpha_ratio) / 0.35).clamp(0.0, 1.0)
+        };
         let mut p = *base;
         p.is_dark = dark_surface;
         p.bg_elevated = accent_color;
         if dark_surface {
-            p.text_primary = Color32::from_rgb(245, 247, 250);
-            p.text_secondary = blend_color(effective_surface, Color32::WHITE, 0.80);
-            p.text_muted = blend_color(effective_surface, Color32::WHITE, 0.62);
-            p.btn_neutral_bg = if is_translucent {
-                let a = (24.0 * alpha_ratio).round().clamp(0.0, 255.0) as u8;
-                if a == 0 {
-                    Color32::TRANSPARENT
-                } else {
-                    Color32::from_rgba_unmultiplied(255, 255, 255, a)
-                }
+            let base_neutral_bg = if is_translucent {
+                srgb_white_tint(0.08)
             } else {
                 blend_color(effective_surface, Color32::WHITE, 0.08)
             };
-            p.btn_neutral_hover = if is_translucent {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 40)
+            let base_neutral_hover = if is_translucent {
+                srgb_white_tint(0.18)
             } else {
                 blend_color(effective_surface, Color32::WHITE, 0.18)
             };
-            p.btn_neutral_text = Color32::from_rgb(245, 247, 250);
-            p.accent_soft_bg = if is_translucent {
-                Color32::from_rgba_unmultiplied(255, 255, 255, 64)
+            let base_accent_soft = if is_translucent {
+                srgb_white_tint(0.24)
             } else {
                 blend_color(effective_surface, Color32::WHITE, 0.24)
             };
+            let frosted_bg = srgb_premul_rgba(18, 22, 30, 185);
+            let frosted_hover = srgb_premul_rgba(32, 40, 54, 215);
+            let frosted_active =
+                srgb_premul_rgba(base.accent.r(), base.accent.g(), base.accent.b(), 230);
+
+            p.text_primary = if frosted_t > 0.25 {
+                Color32::WHITE
+            } else {
+                Color32::from_rgb(245, 247, 250)
+            };
+            p.text_secondary = if frosted_t > 0.25 {
+                Color32::from_rgb(242, 245, 250)
+            } else {
+                blend_color(effective_surface, Color32::WHITE, 0.80)
+            };
+            p.text_muted = if frosted_t > 0.25 {
+                Color32::from_rgb(176, 185, 198)
+            } else {
+                blend_color(effective_surface, Color32::WHITE, 0.62)
+            };
+            p.btn_neutral_bg = lerp_premul_color(base_neutral_bg, frosted_bg, frosted_t);
+            p.btn_neutral_hover = lerp_premul_color(base_neutral_hover, frosted_hover, frosted_t);
+            p.btn_neutral_text = p.text_primary;
+            p.accent_soft_bg = lerp_premul_color(base_accent_soft, frosted_active, frosted_t);
             p.border_accent = blend_color(effective_surface, Color32::WHITE, 0.72);
             p.accent_text = Color32::WHITE;
             p.border_subtle = blend_color(effective_surface, Color32::WHITE, 0.12);
             p.border_strong = blend_color(effective_surface, Color32::WHITE, 0.24);
             p.ribbon = Color32::from_rgb(242, 198, 79);
-            p.ribbon_soft_bg = Color32::from_rgba_unmultiplied(242, 198, 79, 44);
+            p.ribbon_soft_bg = if frosted_t > 0.25 {
+                srgb_premul_rgba(32, 28, 16, 200)
+            } else {
+                Color32::from_rgba_unmultiplied(242, 198, 79, 44)
+            };
         } else {
-            let ink = Color32::from_rgb(24, 26, 31);
-            p.text_primary = ink;
-            p.text_secondary = blend_color(effective_surface, ink, 0.76);
-            p.text_muted = blend_color(effective_surface, ink, 0.56);
-            p.btn_neutral_bg = if is_translucent {
-                let a = (18.0 * alpha_ratio).round().clamp(0.0, 255.0) as u8;
-                if a == 0 {
-                    Color32::TRANSPARENT
-                } else {
-                    Color32::from_rgba_unmultiplied(0, 0, 0, a)
-                }
+            let ink = Color32::from_rgb(20, 22, 27);
+            let base_neutral_bg = if is_translucent {
+                srgb_black_tint(0.06)
             } else {
                 blend_color(effective_surface, Color32::BLACK, 0.06)
             };
-            p.btn_neutral_hover = if is_translucent {
-                Color32::from_rgba_unmultiplied(0, 0, 0, 28)
+            let base_neutral_hover = if is_translucent {
+                srgb_black_tint(0.14)
             } else {
                 blend_color(effective_surface, Color32::BLACK, 0.14)
             };
-            p.btn_neutral_text = ink;
-            p.accent_soft_bg = if is_translucent {
-                Color32::from_rgba_unmultiplied(0, 0, 0, 44)
+            let base_accent_soft = if is_translucent {
+                srgb_black_tint(0.18)
             } else {
                 blend_color(effective_surface, Color32::BLACK, 0.18)
             };
+            let frosted_bg = srgb_premul_rgba(246, 248, 252, 215);
+            let frosted_hover = srgb_premul_rgba(226, 232, 242, 235);
+            let frosted_active =
+                srgb_premul_rgba(base.accent.r(), base.accent.g(), base.accent.b(), 225);
+
+            p.text_primary = ink;
+            p.text_secondary = if frosted_t > 0.25 {
+                Color32::from_rgb(32, 36, 44)
+            } else {
+                blend_color(effective_surface, ink, 0.76)
+            };
+            p.text_muted = if frosted_t > 0.25 {
+                Color32::from_rgb(104, 112, 124)
+            } else {
+                blend_color(effective_surface, ink, 0.56)
+            };
+            p.btn_neutral_bg = lerp_premul_color(base_neutral_bg, frosted_bg, frosted_t);
+            p.btn_neutral_hover = lerp_premul_color(base_neutral_hover, frosted_hover, frosted_t);
+            p.btn_neutral_text = ink;
+            p.accent_soft_bg = lerp_premul_color(base_accent_soft, frosted_active, frosted_t);
             p.border_accent = blend_color(effective_surface, Color32::BLACK, 0.58);
-            p.accent_text = Color32::from_rgb(16, 18, 22);
+            p.accent_text = if frosted_t > 0.45 {
+                Color32::WHITE
+            } else {
+                Color32::from_rgb(16, 18, 22)
+            };
             p.border_subtle = blend_color(effective_surface, Color32::BLACK, 0.10);
             p.border_strong = blend_color(effective_surface, Color32::BLACK, 0.20);
             p.ribbon = Color32::from_rgb(154, 103, 0);
-            p.ribbon_soft_bg = Color32::from_rgba_unmultiplied(154, 103, 0, 34);
+            p.ribbon_soft_bg = if frosted_t > 0.25 {
+                srgb_premul_rgba(255, 248, 228, 225)
+            } else {
+                Color32::from_rgba_unmultiplied(154, 103, 0, 34)
+            };
         }
         p
     }
+}
+
+fn srgb_white_tint(t: f32) -> Color32 {
+    let v = (255.0 * t.clamp(0.0, 1.0)).round() as u8;
+    Color32::from_rgba_premultiplied(v, v, v, v)
+}
+
+fn srgb_black_tint(t: f32) -> Color32 {
+    let a = (255.0 * t.clamp(0.0, 1.0)).round() as u8;
+    Color32::from_rgba_premultiplied(0, 0, 0, a)
+}
+
+fn srgb_premul_rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    let af = a as f32 / 255.0;
+    Color32::from_rgba_premultiplied(
+        (r as f32 * af).round().clamp(0.0, 255.0) as u8,
+        (g as f32 * af).round().clamp(0.0, 255.0) as u8,
+        (b as f32 * af).round().clamp(0.0, 255.0) as u8,
+        a,
+    )
+}
+
+fn lerp_premul_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| -> u8 {
+        ((1.0 - t) * x as f32 + t * y as f32)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgba_premultiplied(
+        mix(a.r(), b.r()),
+        mix(a.g(), b.g()),
+        mix(a.b(), b.b()),
+        mix(a.a(), b.a()),
+    )
 }
 
 fn composite_over(bg: Color32, fg: Color32) -> Color32 {
@@ -681,17 +774,40 @@ mod tests {
         assert_eq!(transparent_dark.bg_elevated, Color32::TRANSPARENT);
         assert!(transparent_dark.is_dark);
         assert!(transparent_dark.text_primary.r() > 220);
-        assert_eq!(transparent_dark.btn_neutral_bg, Color32::TRANSPARENT);
-        assert_eq!(transparent_light.btn_neutral_bg, Color32::TRANSPARENT);
+        assert!(transparent_dark.is_low_alpha_surface());
+        assert!(transparent_light.is_low_alpha_surface());
+        // Pada A = 0 (invisible), tombol memperoleh frosted contrast chip agar tetap jelas di atas kertas putih maupun meja gelap
+        assert!(transparent_dark.btn_neutral_bg.a() >= 150);
+        assert!(transparent_light.btn_neutral_bg.a() >= 150);
+        let dark_chip_on_paper = composite_over(Color32::WHITE, transparent_dark.btn_neutral_bg);
+        let dark_chip_on_desk =
+            composite_over(dark_base.bg_canvas_desk, transparent_dark.btn_neutral_bg);
+        assert!(rgb_contrast_distance(transparent_dark.text_secondary, dark_chip_on_paper) > 350);
+        assert!(rgb_contrast_distance(transparent_dark.text_secondary, dark_chip_on_desk) > 350);
         assert_eq!(
             dark_base.floating_shadow_scaled(Color32::from_rgba_unmultiplied(0, 0, 0, 0)),
             egui::Shadow::NONE
         );
 
+        // Kontinuitas A = 255 vs A = 254 (mencegah tombol menjadi pucat terang akibat gamma unmultiplied)
+        let navy_255 =
+            UiPalette::for_editor_navbar(&dark_base, true, Color32::from_rgb(34, 62, 98));
+        let navy_254 = UiPalette::for_editor_navbar(
+            &dark_base,
+            true,
+            Color32::from_rgba_unmultiplied(34, 62, 98, 254),
+        );
+        let eff_254 = composite_over(dark_base.bg_canvas_desk, navy_254.bg_elevated);
+        let btn_254 = composite_over(eff_254, navy_254.btn_neutral_bg);
+        let act_254 = composite_over(eff_254, navy_254.accent_soft_bg);
+        assert!(rgb_contrast_distance(navy_255.btn_neutral_bg, btn_254) <= 6);
+        assert!(rgb_contrast_distance(navy_255.accent_soft_bg, act_254) <= 6);
+
         let additive = Color32::from_rgba_premultiplied(40, 80, 140, 0);
         let additive_nav = UiPalette::for_editor_navbar(&dark_base, true, additive);
         assert_eq!(additive_nav.bg_elevated, additive);
         assert!(additive_nav.bg_elevated.is_additive());
+        assert!(!additive_nav.is_low_alpha_surface());
     }
 
     #[test]
