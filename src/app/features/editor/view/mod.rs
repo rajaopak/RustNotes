@@ -3,8 +3,12 @@ mod floating_controls;
 mod keyboard;
 #[cfg(test)]
 mod tests;
+
 use crate::app::state::RustNotesApp;
 use crate::app::ui::theme::UiPalette;
+#[cfg(test)]
+pub(crate) use canvas_host::compute_continuous_page_layout;
+pub(crate) use canvas_host::visible_page_range;
 use eframe::egui::{self, Pos2};
 
 impl RustNotesApp {

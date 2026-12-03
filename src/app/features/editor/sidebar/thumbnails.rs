@@ -253,7 +253,7 @@ impl RustNotesApp {
 
         ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
                 let mut action_select = None;
                 let mut action_duplicate = None;
                 let mut action_delete = None;
@@ -272,22 +272,41 @@ impl RustNotesApp {
                 let pointer_released = ui.input(|i| i.pointer.any_released());
                 let mut thumb_load_budget = 2usize;
 
-                for p_i in 0..page_count {
-                    let thumb_w = 110.0;
-                    let (page_w, page_h) = {
-                        let p_ref = &self.library.notebooks[nb_idx].pages[p_i];
-                        (p_ref.width, p_ref.height)
-                    };
-                    let ratio = page_h / page_w.max(1.0);
+                let thumb_w = 110.0;
+                let label_h = 18.0;
+                let row_gap = SPACE_SM + 4.0;
+                let avail_w = ui.available_width().max(thumb_w + 8.0);
+                let mut thumb_ranges = Vec::with_capacity(page_count);
+                let mut thumb_heights = Vec::with_capacity(page_count);
+                let mut y = 0.0f32;
+                for p_ref in &self.library.notebooks[nb_idx].pages {
+                    let ratio = p_ref.height / p_ref.width.max(1.0);
                     let thumb_h = (thumb_w * ratio).clamp(60.0, 160.0);
-                    let is_active = p_i == self.current_page_index;
+                    let item_h = thumb_h + 4.0 + label_h + row_gap;
+                    thumb_ranges.push((y, y + item_h));
+                    thumb_heights.push(thumb_h);
+                    y += item_h;
+                }
+                let (_, content_rect) = ui.allocate_space(Vec2::new(avail_w, y.max(1.0)));
+                let vis_range = crate::app::features::editor::view::visible_page_range(
+                    &thumb_ranges,
+                    viewport.min.y - 180.0,
+                    viewport.max.y + 180.0,
+                );
 
-                    ui.vertical_centered(|ui| {
-                        let (rect, resp) = ui.allocate_exact_size(
-                            Vec2::new(thumb_w, thumb_h),
-                            Sense::click_and_drag(),
-                        );
-                        let is_thumb_visible = ui.clip_rect().expand(180.0).intersects(rect);
+                for p_i in vis_range {
+                    let (row_top, _) = thumb_ranges[p_i];
+                    let thumb_h = thumb_heights[p_i];
+                    let is_active = p_i == self.current_page_index;
+                    let left_x = (content_rect.center().x - thumb_w * 0.5).max(content_rect.left());
+                    let rect = Rect::from_min_size(
+                        Pos2::new(left_x, content_rect.top() + row_top),
+                        Vec2::new(thumb_w, thumb_h),
+                    );
+
+                    ui.push_id(p_i, |ui| {
+                        let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+                        let is_thumb_visible = true;
 
                         if is_thumb_visible {
                             // Pre-cache PDF/Image background & Image object textures only for visible thumbnails
@@ -851,14 +870,23 @@ impl RustNotesApp {
                             }
                         });
 
-                        ui.label(theme::ui_mono(format!("{}", p_i + 1), TYPE_META).color(
-                            if is_active {
-                                palette.accent_text
-                            } else {
-                                palette.text_muted
-                            },
-                        ));
-                        ui.add_space(SPACE_SM);
+                        let label_rect = Rect::from_min_size(
+                            Pos2::new(content_rect.left(), rect.bottom() + 4.0),
+                            Vec2::new(avail_w, label_h),
+                        );
+                        ui.put(
+                            label_rect,
+                            egui::Label::new(
+                                theme::ui_mono(format!("{}", p_i + 1), TYPE_META).color(
+                                    if is_active {
+                                        palette.accent_text
+                                    } else {
+                                        palette.text_muted
+                                    },
+                                ),
+                            )
+                            .selectable(false),
+                        );
                     });
                 }
 

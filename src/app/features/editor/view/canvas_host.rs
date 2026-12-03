@@ -296,115 +296,117 @@ impl RustNotesApp {
                         } else {
                             false
                         };
-                        let scroll_out = scroll_area.show(ui, |ui| {
-                            ui.set_min_width(canvas_top_rect.width());
-                            ui.vertical_centered(|ui| {
-                                ui.add_space(self.editor_navbar_inset() + 12.0);
-                                let pages_count = self.library.notebooks[nb_idx].pages.len();
-                                let mut clicked_page_idx: Option<usize> = None;
-                                let mut most_visible_page_idx =
-                                    self.current_page_index.min(pages_count.saturating_sub(1));
-                                let mut max_visible_h = 0.0f32;
+                        let scroll_out = scroll_area.show_viewport(ui, |ui, viewport| {
+                            let pages_count = self.library.notebooks[nb_idx].pages.len();
+                            let top_pad = self.editor_navbar_inset() + 12.0;
+                            let bottom_pad = (canvas_top_rect.height() * 0.65).max(160.0);
+                            let (page_ranges, pages_bottom) = compute_continuous_page_layout(
+                                &self.library.notebooks[nb_idx].pages,
+                                self.canvas_state.zoom,
+                                top_pad,
+                            );
+                            let (_, content_rect) = ui.allocate_space(Vec2::new(
+                                canvas_top_rect.width().max(1.0),
+                                pages_bottom + bottom_pad,
+                            ));
 
-                                for p_i in 0..pages_count {
-                                    let prev_obj_count =
-                                        self.library.notebooks[nb_idx].pages[p_i].objects.len();
-                                    let (pw, ph, paper_col) = {
-                                        let p = &self.library.notebooks[nb_idx].pages[p_i];
-                                        (p.width, p.height, p.paper_color.to_color32())
-                                    };
-                                    let desired_size = Vec2::new(
-                                        pw * self.canvas_state.zoom,
-                                        ph * self.canvas_state.zoom,
-                                    );
-                                    let default_left =
-                                        canvas_top_rect.center().x - desired_size.x * 0.5;
-                                    let min_pan_x = (canvas_top_rect.left() + 80.0
-                                        - desired_size.x)
-                                        - default_left;
-                                    let max_pan_x = (canvas_top_rect.right() - 80.0) - default_left;
-                                    if min_pan_x <= max_pan_x {
-                                        self.canvas_pan_offset.x =
-                                            self.canvas_pan_offset.x.clamp(min_pan_x, max_pan_x);
-                                    }
-                                    let row_top_y = ui.cursor().top();
-                                    let next_page_rect = Rect::from_min_size(
-                                        Pos2::new(
-                                            default_left + self.canvas_pan_offset.x,
-                                            row_top_y,
-                                        ),
-                                        desired_size,
-                                    );
+                            let vis_range = visible_page_range(
+                                &page_ranges,
+                                viewport.min.y - 40.0,
+                                viewport.max.y + 40.0,
+                            );
 
-                                    let visible_rect = canvas_top_rect.intersect(next_page_rect);
-                                    let visible_h = if visible_rect.is_positive() {
-                                        visible_rect.height()
-                                    } else {
-                                        0.0
-                                    };
-                                    if visible_h > max_visible_h {
-                                        max_visible_h = visible_h;
-                                        most_visible_page_idx = p_i;
-                                    }
+                            let mut clicked_page_idx: Option<usize> = None;
+                            let mut most_visible_page_idx =
+                                self.current_page_index.min(pages_count.saturating_sub(1));
+                            let mut max_visible_h = 0.0f32;
 
-                                    if canvas_top_rect.intersects(next_page_rect) {
-                                        if !palette.is_dark {
-                                            ui.painter().rect_filled(
-                                                next_page_rect
-                                                    .translate(Vec2::new(0.0, 2.0))
-                                                    .expand(2.0),
-                                                4.0,
-                                                Color32::from_rgba_unmultiplied(30, 32, 38, 18),
-                                            );
-                                        }
-                                        let page = &mut self.library.notebooks[nb_idx].pages[p_i];
-                                        let mut page_ui = ui.new_child(
-                                            egui::UiBuilder::new()
-                                                .max_rect(next_page_rect)
-                                                .layout(Layout::top_down(Align::Min)),
-                                        );
-                                        page_ui.set_clip_rect(canvas_top_rect);
-                                        let page_resp = page_ui
-                                            .push_id(p_i, |ui| {
-                                                render_page_canvas(ui, page, &mut self.canvas_state)
-                                            })
-                                            .inner;
+                            for p_i in vis_range {
+                                let (page_top_local, page_bottom_local) = page_ranges[p_i];
+                                let prev_obj_count =
+                                    self.library.notebooks[nb_idx].pages[p_i].objects.len();
+                                let pw = self.library.notebooks[nb_idx].pages[p_i].width;
+                                let desired_size = Vec2::new(
+                                    pw * self.canvas_state.zoom,
+                                    (page_bottom_local - page_top_local).max(1.0),
+                                );
+                                let default_left =
+                                    canvas_top_rect.center().x - desired_size.x * 0.5;
+                                let min_pan_x =
+                                    (canvas_top_rect.left() + 80.0 - desired_size.x) - default_left;
+                                let max_pan_x = (canvas_top_rect.right() - 80.0) - default_left;
+                                if min_pan_x <= max_pan_x {
+                                    self.canvas_pan_offset.x =
+                                        self.canvas_pan_offset.x.clamp(min_pan_x, max_pan_x);
+                                }
+                                let next_page_rect = Rect::from_min_size(
+                                    Pos2::new(
+                                        default_left + self.canvas_pan_offset.x,
+                                        content_rect.top() + page_top_local,
+                                    ),
+                                    desired_size,
+                                );
 
-                                        if page_resp.clicked()
-                                            || page_resp.secondary_clicked()
-                                            || page_resp.drag_started()
-                                        {
-                                            clicked_page_idx = Some(p_i);
-                                        }
-
-                                        if self.library.notebooks[nb_idx].pages[p_i].objects.len()
-                                            != prev_obj_count
-                                        {
-                                            self.mark_dirty(notebook_id);
-                                        }
-                                    } else {
-                                        ui.painter().rect_filled(next_page_rect, 4.0, paper_col);
-                                    }
-                                    ui.add_space(desired_size.y + 24.0 * self.canvas_state.zoom);
+                                let visible_rect = canvas_top_rect.intersect(next_page_rect);
+                                let visible_h = if visible_rect.is_positive() {
+                                    visible_rect.height()
+                                } else {
+                                    0.0
+                                };
+                                if visible_h > max_visible_h {
+                                    max_visible_h = visible_h;
+                                    most_visible_page_idx = p_i;
                                 }
 
-                                if let Some(interacted_id) =
-                                    &self.canvas_state.last_interacted_page_id
-                                    && let Some(idx) = self.library.notebooks[nb_idx]
-                                        .pages
-                                        .iter()
-                                        .position(|p| &p.id == interacted_id)
+                                if !canvas_top_rect.intersects(next_page_rect) {
+                                    continue;
+                                }
+
+                                if !palette.is_dark {
+                                    ui.painter().rect_filled(
+                                        next_page_rect.translate(Vec2::new(0.0, 2.0)).expand(2.0),
+                                        4.0,
+                                        Color32::from_rgba_unmultiplied(30, 32, 38, 18),
+                                    );
+                                }
+                                let page = &mut self.library.notebooks[nb_idx].pages[p_i];
+                                let mut page_ui = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(next_page_rect)
+                                        .layout(Layout::top_down(Align::Min)),
+                                );
+                                page_ui.set_clip_rect(canvas_top_rect);
+                                let page_resp = page_ui
+                                    .push_id(p_i, |ui| {
+                                        render_page_canvas(ui, page, &mut self.canvas_state)
+                                    })
+                                    .inner;
+
+                                if page_resp.clicked()
+                                    || page_resp.secondary_clicked()
+                                    || page_resp.drag_started()
+                                    || (clicked_page_idx.is_none()
+                                        && self.canvas_state.last_interacted_page_id.as_deref()
+                                            == Some(
+                                                self.library.notebooks[nb_idx].pages[p_i]
+                                                    .id
+                                                    .as_str(),
+                                            ))
                                 {
-                                    clicked_page_idx = Some(idx);
+                                    clicked_page_idx = Some(p_i);
                                 }
 
-                                let best_idx = clicked_page_idx.unwrap_or(most_visible_page_idx);
-                                if !just_jumped && best_idx < pages_count {
-                                    self.current_page_index = best_idx;
+                                if self.library.notebooks[nb_idx].pages[p_i].objects.len()
+                                    != prev_obj_count
+                                {
+                                    self.mark_dirty(notebook_id);
                                 }
+                            }
 
-                                ui.add_space((canvas_top_rect.height() * 0.65).max(160.0));
-                            });
+                            let best_idx = clicked_page_idx.unwrap_or(most_visible_page_idx);
+                            if !just_jumped && best_idx < pages_count {
+                                self.current_page_index = best_idx;
+                            }
                         });
                         if !just_jumped {
                             self.canvas_scroll_offset = scroll_out.state.offset;
@@ -414,4 +416,38 @@ impl RustNotesApp {
             });
         canvas_top_rect
     }
+}
+
+/// Computes `(top, bottom)` content-local vertical ranges per page in `ContinuousVertical` mode
+/// and returns `(ranges, total_pages_bottom)`.
+///
+/// Matches `navigation::page_y_offset`: `ranges[i].0 - top_pad == page_y_offset(nb_idx, i, zoom)`.
+pub(crate) fn compute_continuous_page_layout(
+    pages: &[crate::model::Page],
+    zoom: f32,
+    top_pad: f32,
+) -> (Vec<(f32, f32)>, f32) {
+    let mut ranges = Vec::with_capacity(pages.len());
+    let mut y = top_pad;
+    let gap = 24.0 * zoom;
+    for page in pages {
+        let h = page.height * zoom;
+        ranges.push((y, y + h));
+        y += h + gap;
+    }
+    (ranges, y)
+}
+
+/// Binary-searches the index range of pages/items intersecting `[viewport_min_y, viewport_max_y]`.
+pub(crate) fn visible_page_range(
+    ranges: &[(f32, f32)],
+    viewport_min_y: f32,
+    viewport_max_y: f32,
+) -> std::ops::Range<usize> {
+    if ranges.is_empty() || viewport_max_y < viewport_min_y {
+        return 0..0;
+    }
+    let start = ranges.partition_point(|&(_, bottom)| bottom < viewport_min_y);
+    let end = ranges.partition_point(|&(top, _)| top <= viewport_max_y);
+    start..end.max(start)
 }

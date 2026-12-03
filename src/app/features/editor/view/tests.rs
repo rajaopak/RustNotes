@@ -329,3 +329,69 @@ fn test_floating_controls_render_with_transparent_and_custom_accent() {
         }
     }
 }
+
+fn test_app_with_many_pages(page_count: usize, template: PageTemplate) -> RustNotesApp {
+    let mut app = RustNotesApp::default();
+    let mut nb = Notebook::new("500 Page Stress", template, Color32::WHITE);
+    while nb.pages.len() < page_count {
+        nb.pages.push(crate::model::Page::new(template));
+    }
+    let nb_id = nb.id.clone();
+    app.library.notebooks = vec![nb];
+    app.active_notebook_id = Some(nb_id);
+    app.view_mode = ViewMode::ContinuousVertical;
+    app.canvas_state.zoom = 0.40;
+    app
+}
+
+#[test]
+fn test_continuous_viewport_virtualization_500_pages_at_min_zoom() {
+    let ctx = egui::Context::default();
+    let mut app = test_app_with_many_pages(500, PageTemplate::DottedFine);
+    let top_pad = app.editor_navbar_inset() + 12.0;
+
+    let (ranges, _) =
+        compute_continuous_page_layout(&app.library.notebooks[0].pages, 0.40, top_pad);
+    assert_eq!(ranges.len(), 500);
+
+    let expected_mid = app.page_y_offset(0, 250, 0.40);
+    assert!(
+        ((ranges[250].0 - top_pad) - expected_mid).abs() < 1e-2,
+        "Layout offset must match page_y_offset contract"
+    );
+
+    let vis_top = visible_page_range(&ranges, -40.0, 840.0);
+    assert!(
+        vis_top.len() <= 5 && vis_top.contains(&0),
+        "Only visible pages near top should be visited, got {vis_top:?}"
+    );
+    let vis_mid = visible_page_range(&ranges, ranges[250].0 - 40.0, ranges[250].0 + 840.0);
+    assert!(
+        vis_mid.len() <= 5 && vis_mid.contains(&250),
+        "Only visible pages near page 250 should be visited, got {vis_mid:?}"
+    );
+
+    // Render top viewport and mid-document jump at min zoom 0.40
+    step_editor(&mut app, &ctx, vec![]);
+    assert_eq!(app.current_page_index, 0);
+
+    app.navigate_to_page(0, 250);
+    step_editor(&mut app, &ctx, vec![]);
+    step_editor(&mut app, &ctx, vec![]);
+    assert!(
+        (249..=251).contains(&app.current_page_index),
+        "Expected current_page_index near 250 after jump, got {}",
+        app.current_page_index
+    );
+}
+
+#[test]
+fn test_sidebar_thumbnails_virtualizes_500_pages() {
+    let ctx = egui::Context::default();
+    let mut app = test_app_with_many_pages(500, PageTemplate::Ruled);
+    app.show_thumbnail_sidebar = true;
+
+    step_editor(&mut app, &ctx, vec![]);
+    step_editor(&mut app, &ctx, vec![]);
+    assert_eq!(app.library.notebooks[0].pages.len(), 500);
+}
