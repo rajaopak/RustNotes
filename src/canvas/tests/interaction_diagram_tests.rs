@@ -1190,3 +1190,142 @@ fn test_moving_shape_prunes_covered_connector_control_points_through_canvas() {
         other => panic!("Expected Connector, got {other:?}"),
     }
 }
+
+#[test]
+fn test_diagram_starter_selection_bounds_and_drag_not_stuck_at_origin() {
+    use crate::geometry::{DiagramStarterKind, generate_diagram_starter};
+
+    let ctx = eframe::egui::Context::default();
+    for kind in DiagramStarterKind::ALL {
+        let mut page = Page::new(PageTemplate::GridFine);
+        let new_objs = generate_diagram_starter(kind, page.width, page.height);
+        let new_ids: Vec<String> = new_objs.iter().map(|o| o.id().to_string()).collect();
+        page.objects = new_objs;
+
+        let mut state = CanvasState {
+            current_tool: ActiveTool::Lasso,
+            selected_ids: new_ids,
+            zoom: 1.0,
+            ..Default::default()
+        };
+
+        let sel_before = SelectionData::compute(&page, &state);
+        let rect_before = sel_before
+            .rect
+            .expect("Selected starter diagram must have bounds");
+        let frame_before = sel_before
+            .frame
+            .as_ref()
+            .expect("Selected starter diagram must have SelectionFrame");
+
+        assert!(
+            rect_before.min.x > 25.0 && rect_before.min.y > 25.0,
+            "{kind:?} selection rect.min must not stick near (0,0), got {:?}",
+            rect_before.min
+        );
+        assert!(
+            frame_before
+                .corners
+                .iter()
+                .all(|c| c.x > 20.0 && c.y > 20.0),
+            "{kind:?} SelectionFrame corners must not pull to (0,0), got {:?}",
+            frame_before.corners
+        );
+
+        let step = |ctx: &eframe::egui::Context,
+                    pg: &mut Page,
+                    st: &mut CanvasState,
+                    events: Vec<eframe::egui::Event>|
+         -> Pos2 {
+            let mut origin = Pos2::ZERO;
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(1000.0, 1000.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                eframe::egui::CentralPanel::default().show(ctx, |ui| {
+                    let avail = ui.available_rect_before_wrap();
+                    let page_rect = eframe::egui::Rect::from_min_size(
+                        avail.min,
+                        Vec2::new(pg.width * st.zoom, pg.height * st.zoom),
+                    );
+                    origin = page_rect.min;
+                    let mut sub_ui = ui.new_child(
+                        eframe::egui::UiBuilder::new()
+                            .max_rect(page_rect)
+                            .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+                    );
+                    let _ = render_page_canvas(&mut sub_ui, pg, st);
+                });
+            });
+            origin
+        };
+
+        let origin = step(&ctx, &mut page, &mut state, vec![]);
+        let drag_start = origin + rect_before.center().to_vec2();
+        let delta = Vec2::new(55.0, 40.0);
+        let drag_end = drag_start + delta;
+
+        step(
+            &ctx,
+            &mut page,
+            &mut state,
+            vec![eframe::egui::Event::PointerMoved(drag_start)],
+        );
+        step(
+            &ctx,
+            &mut page,
+            &mut state,
+            vec![eframe::egui::Event::PointerButton {
+                pos: drag_start,
+                button: eframe::egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            }],
+        );
+        step(
+            &ctx,
+            &mut page,
+            &mut state,
+            vec![eframe::egui::Event::PointerMoved(drag_end)],
+        );
+        step(
+            &ctx,
+            &mut page,
+            &mut state,
+            vec![eframe::egui::Event::PointerButton {
+                pos: drag_end,
+                button: eframe::egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        );
+
+        let sel_after = SelectionData::compute(&page, &state);
+        let rect_after = sel_after.rect.expect("rect after drag");
+        assert!(
+            (rect_after.min.x - (rect_before.min.x + delta.x)).abs() < 2.0
+                && (rect_after.min.y - (rect_before.min.y + delta.y)).abs() < 2.0,
+            "{kind:?} selection box must translate cleanly: before={:?} after={:?}",
+            rect_before.min,
+            rect_after.min
+        );
+
+        // Also ensure paste_clipboard centers pasted diagram near target_pos, not shifted by (0,0)
+        state.copy_selected(&page.objects);
+        let target_center = Pos2::new(420.0, 520.0);
+        state.paste_clipboard(&mut page, Some(target_center));
+        let sel_pasted = SelectionData::compute(&page, &state);
+        let rect_pasted = sel_pasted.rect.expect("pasted rect");
+        assert!(
+            rect_pasted.center().distance(target_center) < 2.0,
+            "{kind:?} pasted selection center {:?} must match target {:?}",
+            rect_pasted.center(),
+            target_center
+        );
+    }
+}

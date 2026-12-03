@@ -1,5 +1,5 @@
 use super::CanvasState;
-use crate::geometry::combined_bounds;
+use crate::geometry::combined_bounds_with_context;
 use crate::model::{DrawObject, Page};
 use eframe::egui::{Pos2, Rect, Vec2};
 use std::time::Instant;
@@ -95,7 +95,8 @@ impl CanvasState {
         let mut id_map = std::collections::HashMap::new();
 
         let offset = if let Some(target) = target_pos {
-            let b = combined_bounds(&pasted.iter().collect::<Vec<_>>()).unwrap_or(Rect::NOTHING);
+            let pasted_refs: Vec<&DrawObject> = pasted.iter().collect();
+            let b = combined_bounds_with_context(&pasted_refs, &pasted).unwrap_or(Rect::NOTHING);
             target - b.center()
         } else {
             Vec2::new(20.0, 20.0)
@@ -181,7 +182,7 @@ impl CanvasState {
             .iter()
             .filter(|o| self.selected_ids.contains(&o.id().to_string()) && !o.is_locked())
             .collect();
-        if let Some(b) = combined_bounds(&selected) {
+        if let Some(b) = combined_bounds_with_context(&selected, &page.objects) {
             self.push_undo(&page.id, &page.objects);
             let center_x = b.center().x;
             for obj in &mut page.objects {
@@ -201,7 +202,7 @@ impl CanvasState {
             .iter()
             .filter(|o| self.selected_ids.contains(&o.id().to_string()) && !o.is_locked())
             .collect();
-        if let Some(b) = combined_bounds(&selected) {
+        if let Some(b) = combined_bounds_with_context(&selected, &page.objects) {
             self.push_undo(&page.id, &page.objects);
             let center_y = b.center().y;
             for obj in &mut page.objects {

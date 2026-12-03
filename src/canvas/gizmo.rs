@@ -5,7 +5,7 @@ use crate::canvas::widgets::{
     safe_clamp_x,
 };
 use crate::geometry::{
-    AlignmentGuide, TransformHandleKind, combined_bounds, connector_polyline,
+    AlignmentGuide, TransformHandleKind, combined_bounds_with_context, connector_polyline,
     hit_test_connector_details, hit_test_connector_midpoint, hit_test_transform_handles,
     shape_connection_point,
 };
@@ -57,8 +57,12 @@ impl SelectionData {
             .iter()
             .filter(|o| state.selected_ids.iter().any(|s| s == o.id()))
             .collect();
-        let rect = combined_bounds(&selected);
-        let frame = crate::geometry::SelectionFrame::from_objects(&selected, 20.0 / state.zoom);
+        let rect = combined_bounds_with_context(&selected, &page.objects);
+        let frame = crate::geometry::SelectionFrame::from_objects_with_context(
+            &selected,
+            &page.objects,
+            20.0 / state.zoom,
+        );
         let single_line = if selected.len() == 1 {
             if let DrawObject::Shape {
                 shape_type: ShapeKind::Line,

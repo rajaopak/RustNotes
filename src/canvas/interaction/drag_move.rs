@@ -9,9 +9,9 @@ use crate::geometry::{
     MAX_EQUATION_SCALE, MAX_STICKY_FONT_SIZE, MAX_TEXT_FONT_SIZE, MIN_EQUATION_SCALE,
     MIN_STICKY_FONT_SIZE, MIN_TEXT_FONT_SIZE, SelectionFrame, ShapeTransformBox,
     TransformHandleKind, calculate_proportional_scale, calculate_single_axis_resize,
-    combined_bounds, find_alignment_guides, find_connector_snap_site, object_bounds,
-    remap_curve_points_for_resize, resolve_connector_endpoints, scale_object, snap_point_to_grid,
-    snap_value_to_grid, translate_object,
+    combined_bounds_with_context, find_alignment_guides, find_connector_snap_site,
+    object_bounds_with_context, remap_curve_points_for_resize, resolve_connector_endpoints,
+    scale_object, snap_point_to_grid, snap_value_to_grid, translate_object,
 };
 use crate::model::{ConnectorEnd, ConnectorRoute, DrawObject, Page, Point2D, ShapeKind};
 use eframe::egui::{Pos2, Rect, Response, Ui, Vec2};
@@ -62,7 +62,9 @@ pub(super) fn handle_drag_moved(
                 return;
             }
 
-            if let Some(moving_bounds) = combined_bounds(&selected_objects) {
+            if let Some(moving_bounds) =
+                combined_bounds_with_context(&selected_objects, &page.objects)
+            {
                 let tentative_rect = moving_bounds.translate(Vec2::new(dx, dy));
 
                 if state.smart_guides {
@@ -70,7 +72,7 @@ pub(super) fn handle_drag_moved(
                         .objects
                         .iter()
                         .filter(|o| !state.selected_ids.contains(&o.id().to_string()))
-                        .map(object_bounds)
+                        .map(|o| object_bounds_with_context(o, &page.objects))
                         .collect();
 
                     let (snap_adjust, guides) =

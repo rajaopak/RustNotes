@@ -136,6 +136,16 @@ pub struct SelectionFrame {
 impl SelectionFrame {
     /// Membuat bingkai seleksi berotasi dari objek-objek yang dipilih.
     pub fn from_objects(selected: &[&crate::model::DrawObject], stem_length: f32) -> Option<Self> {
+        Self::from_objects_with_context(selected, &[], stem_length)
+    }
+
+    /// Membuat bingkai seleksi berotasi dengan konteks seluruh objek halaman
+    /// agar Connector bertaut (`Attached`) terhitung dari posisi endpoint aslinya.
+    pub fn from_objects_with_context(
+        selected: &[&crate::model::DrawObject],
+        all_objects: &[crate::model::DrawObject],
+        stem_length: f32,
+    ) -> Option<Self> {
         if selected.is_empty() {
             return None;
         }
@@ -246,8 +256,8 @@ impl SelectionFrame {
         }
 
         // Multi-selection:
-        // Gunakan combined bounding box axis-aligned agar stabil dan dapat diprediksi
-        let b = crate::geometry::combined_bounds(selected)?;
+        // Gunakan combined bounding box axis-aligned dengan konteks seluruh objek halaman
+        let b = crate::geometry::combined_bounds_with_context(selected, all_objects)?;
         if !b.is_finite() {
             return None;
         }

@@ -11,8 +11,8 @@ use super::sampling::{
 use super::state::CanvasState;
 use super::types::ActiveTool;
 use crate::geometry::{
-    object_bounds, recognize_handwriting_from_strokes, smooth_stroke_points,
-    tessellate_stroke_styled_aa,
+    object_bounds, object_bounds_with_context, recognize_handwriting_from_strokes,
+    smooth_stroke_points, tessellate_stroke_styled_aa,
 };
 use crate::model::{DrawObject, Page};
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -142,7 +142,7 @@ pub fn render_zoom_window_canvas(
                 }
             }
             other => {
-                let b = object_bounds(obj);
+                let b = object_bounds_with_context(obj, &page.objects);
                 if !b.intersects(target.expand(20.0)) {
                     continue;
                 }

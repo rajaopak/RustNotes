@@ -364,10 +364,9 @@ pub fn object_bounds_with_context(obj: &DrawObject, all_objects: &[DrawObject]) 
     object_bounds(obj)
 }
 
-pub fn combined_bounds(objects: &[&DrawObject]) -> Option<Rect> {
+fn combine_bounds_iter(iter: impl Iterator<Item = Rect>) -> Option<Rect> {
     let mut combined: Option<Rect> = None;
-    for obj in objects {
-        let b = object_bounds(obj);
+    for b in iter {
         if b.is_finite() && b.min.x <= b.max.x && b.min.y <= b.max.y {
             combined = match combined {
                 Some(acc) => Some(acc.union(b)),
@@ -376,6 +375,23 @@ pub fn combined_bounds(objects: &[&DrawObject]) -> Option<Rect> {
         }
     }
     combined
+}
+
+pub fn combined_bounds(objects: &[&DrawObject]) -> Option<Rect> {
+    combine_bounds_iter(objects.iter().map(|obj| object_bounds(obj)))
+}
+
+/// Menghitung bounding box gabungan dengan konteks seluruh objek pada halaman
+/// sehingga Connector bertaut (`Attached`) tidak tertarik ke `(0, 0)`.
+pub fn combined_bounds_with_context(
+    objects: &[&DrawObject],
+    all_objects: &[DrawObject],
+) -> Option<Rect> {
+    combine_bounds_iter(
+        objects
+            .iter()
+            .map(|obj| object_bounds_with_context(obj, all_objects)),
+    )
 }
 
 pub fn point_to_segment_dist(p: Pos2, a: Pos2, b: Pos2) -> f32 {
