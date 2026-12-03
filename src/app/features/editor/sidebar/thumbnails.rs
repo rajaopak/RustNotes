@@ -3,7 +3,7 @@ use crate::app::ui::icons::{self, Icon};
 use crate::app::ui::theme::{
     self, RADIUS_SM, SPACE_SM, SPACE_XS, TYPE_META, TYPE_SECONDARY, UiPalette,
 };
-use crate::model::{AppLanguage, PageTemplate, ShapeKind};
+use crate::model::{AppLanguage, ShapeKind};
 use crate::storage::{app_storage_dir, export_notebook_to_pdf};
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Vec2,
@@ -388,76 +388,33 @@ impl RustNotesApp {
                                     }
                                 }
                                 crate::model::PageBackground::Template(tmpl) => {
-                                    let tmpl = *tmpl;
-                                    let spacing = (30.0 * scale).max(4.0);
-                                    let line_col = Color32::from_rgb(220, 226, 231);
-                                    match tmpl {
-                                        PageTemplate::Blank => {}
-                                        PageTemplate::Ruled
-                                        | PageTemplate::RuledNarrow
-                                        | PageTemplate::RuledWide
-                                        | PageTemplate::Cornell => {
-                                            let mut y = rect.top() + spacing;
-                                            while y < rect.bottom() {
-                                                painter.line_segment(
-                                                    [
-                                                        Pos2::new(rect.left(), y),
-                                                        Pos2::new(rect.right(), y),
-                                                    ],
-                                                    Stroke::new(0.5_f32, line_col),
-                                                );
-                                                y += spacing;
-                                            }
-                                        }
-                                        PageTemplate::Grid | PageTemplate::GridFine => {
-                                            let mut y = rect.top() + spacing;
-                                            while y < rect.bottom() {
-                                                painter.line_segment(
-                                                    [
-                                                        Pos2::new(rect.left(), y),
-                                                        Pos2::new(rect.right(), y),
-                                                    ],
-                                                    Stroke::new(0.5_f32, line_col),
-                                                );
-                                                y += spacing;
-                                            }
-                                            let mut x = rect.left() + spacing;
-                                            while x < rect.right() {
-                                                painter.line_segment(
-                                                    [
-                                                        Pos2::new(x, rect.top()),
-                                                        Pos2::new(x, rect.bottom()),
-                                                    ],
-                                                    Stroke::new(0.5_f32, line_col),
-                                                );
-                                                x += spacing;
-                                            }
-                                        }
-                                        PageTemplate::Dotted
-                                        | PageTemplate::DottedFine
-                                        | PageTemplate::Isometric => {
-                                            let mut y = rect.top() + spacing;
-                                            while y < rect.bottom() {
-                                                let mut x = rect.left() + spacing;
-                                                while x < rect.right() {
-                                                    painter.circle_filled(
-                                                        Pos2::new(x, y),
-                                                        0.6,
-                                                        line_col,
-                                                    );
-                                                    x += spacing;
-                                                }
-                                                y += spacing;
-                                            }
-                                        }
-                                    }
+                                    crate::canvas::draw_paper_pattern(&painter, rect, *tmpl, scale);
                                 }
                             }
 
-                            // 3. Miniature objects preview (Lightweight translucent highlighter pass + content objects)
+                            // 3. Miniature objects preview (Batched translucent highlighter pass + content objects)
+                            let push_decimated_stroke =
+                                |mesh: &mut egui::Mesh,
+                                 pts: &[crate::model::StrokePoint],
+                                 half_w: f32,
+                                 col: Color32| {
+                                    let mut prev =
+                                        origin + Vec2::new(pts[0].x * scale, pts[0].y * scale);
+                                    let last_idx = pts.len() - 1;
+                                    for (idx, pt) in pts.iter().enumerate().skip(1) {
+                                        let cur = origin + Vec2::new(pt.x * scale, pt.y * scale);
+                                        if idx == last_idx || cur.distance_sq(prev) >= 2.25 {
+                                            crate::canvas::primitives::push_segment_quad_to_mesh(
+                                                mesh, prev, cur, half_w, col,
+                                            );
+                                            prev = cur;
+                                        }
+                                    }
+                                };
                             let hl_alpha = (self.canvas_state.highlighter_opacity * 110.0)
                                 .clamp(24.0, 140.0)
                                 as u8;
+                            let mut hl_mesh = egui::Mesh::default();
                             for obj in &p.objects {
                                 if let crate::model::DrawObject::Stroke {
                                     points,
@@ -475,15 +432,19 @@ impl RustNotesApp {
                                         c.b(),
                                         hl_alpha,
                                     );
-                                    let hl_stroke = Stroke::new((width * scale).max(1.5), hl_col);
-                                    for w in points.windows(2) {
-                                        let p1 = origin + Vec2::new(w[0].x * scale, w[0].y * scale);
-                                        let p2 = origin + Vec2::new(w[1].x * scale, w[1].y * scale);
-                                        painter.line_segment([p1, p2], hl_stroke);
-                                    }
+                                    push_decimated_stroke(
+                                        &mut hl_mesh,
+                                        points,
+                                        (width * scale * 0.5).max(0.75),
+                                        hl_col,
+                                    );
                                 }
                             }
+                            if !hl_mesh.is_empty() {
+                                painter.add(hl_mesh);
+                            }
 
+                            let mut ink_mesh = egui::Mesh::default();
                             for obj in &p.objects {
                                 match obj {
                                     crate::model::DrawObject::Stroke {
@@ -498,17 +459,12 @@ impl RustNotesApp {
                                         ..
                                     } => {
                                         if points.len() > 1 {
-                                            let stroke = Stroke::new(
-                                                (width * scale).max(0.8),
+                                            push_decimated_stroke(
+                                                &mut ink_mesh,
+                                                points,
+                                                (width * scale * 0.5).max(0.4),
                                                 color.to_color32(),
                                             );
-                                            for w in points.windows(2) {
-                                                let p1 = origin
-                                                    + Vec2::new(w[0].x * scale, w[0].y * scale);
-                                                let p2 = origin
-                                                    + Vec2::new(w[1].x * scale, w[1].y * scale);
-                                                painter.line_segment([p1, p2], stroke);
-                                            }
                                         }
                                     }
                                     crate::model::DrawObject::Shape {
@@ -658,6 +614,9 @@ impl RustNotesApp {
                                         );
                                     }
                                 }
+                            }
+                            if !ink_mesh.is_empty() {
+                                painter.add(ink_mesh);
                             }
 
                             // Bookmark badge if page is bookmarked (RustNotes ochre ribbon)

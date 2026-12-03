@@ -404,3 +404,62 @@ fn test_insert_mesh_cached_enforces_byte_budget() {
     assert!(state.mesh_cache.is_empty());
     assert_eq!(state.mesh_cache_bytes, 0);
 }
+
+#[test]
+fn test_draw_paper_pattern_batches_into_single_mesh_with_lod() {
+    let ctx = egui::Context::default();
+    let templates = [
+        PageTemplate::Blank,
+        PageTemplate::Ruled,
+        PageTemplate::RuledNarrow,
+        PageTemplate::RuledWide,
+        PageTemplate::Grid,
+        PageTemplate::GridFine,
+        PageTemplate::Dotted,
+        PageTemplate::DottedFine,
+        PageTemplate::Cornell,
+        PageTemplate::Isometric,
+    ];
+    for zoom in [0.40_f32, 1.0_f32] {
+        for tmpl in templates {
+            let page_rect =
+                egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(595.0 * zoom, 842.0 * zoom));
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(1280.0, 800.0),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let painter = ui.painter_at(page_rect);
+                    crate::canvas::draw_paper_pattern(&painter, page_rect, tmpl, zoom);
+                });
+            });
+            let mut pattern_meshes = 0usize;
+            for clipped in &out.shapes {
+                if let egui::Shape::Mesh(m) = &clipped.shape {
+                    pattern_meshes += 1;
+                    assert!(
+                        m.vertices.len() <= 12_000,
+                        "{tmpl:?} at zoom {zoom} exceeded vertex cap: {}",
+                        m.vertices.len()
+                    );
+                }
+                assert!(
+                    !matches!(clipped.shape, egui::Shape::Circle(_)),
+                    "{tmpl:?} at zoom {zoom} should not emit individual Circle shapes"
+                );
+            }
+            if matches!(tmpl, PageTemplate::Blank) {
+                assert_eq!(pattern_meshes, 0);
+            } else {
+                assert!(
+                    pattern_meshes >= 1,
+                    "{tmpl:?} at zoom {zoom} should emit batched mesh"
+                );
+            }
+        }
+    }
+}

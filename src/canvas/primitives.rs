@@ -1,5 +1,151 @@
 use crate::model::{DrawObject, PageTemplate, ShapeKind, StrokePoint};
+use eframe::egui::epaint::{Vertex, WHITE_UV};
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
+
+#[inline]
+pub(crate) fn adaptive_pattern_step(
+    base_spacing_pt: f32,
+    zoom: f32,
+    min_screen_px: f32,
+) -> (f32, f32) {
+    let mut sp = (base_spacing_pt * zoom).max(0.5);
+    let mut lod_mult = 1u32;
+    let floor_px = min_screen_px.max(2.0);
+    while sp < floor_px && lod_mult < 4 {
+        sp *= 2.0;
+        lod_mult *= 2;
+    }
+    let alpha_factor = match lod_mult {
+        1 => 1.0,
+        2 => 0.80,
+        _ => 0.64,
+    };
+    (sp, alpha_factor)
+}
+
+#[inline]
+fn scale_alpha(color: Color32, factor: f32) -> Color32 {
+    if (factor - 1.0).abs() < 1e-3 {
+        color
+    } else {
+        Color32::from_rgba_unmultiplied(
+            color.r(),
+            color.g(),
+            color.b(),
+            ((color.a() as f32) * factor).round().clamp(16.0, 255.0) as u8,
+        )
+    }
+}
+
+#[inline]
+pub(crate) fn push_axis_rect_to_mesh(
+    mesh: &mut Mesh,
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+    color: Color32,
+) {
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.extend_from_slice(&[
+        Vertex {
+            pos: Pos2::new(min_x, min_y),
+            uv: WHITE_UV,
+            color,
+        },
+        Vertex {
+            pos: Pos2::new(max_x, min_y),
+            uv: WHITE_UV,
+            color,
+        },
+        Vertex {
+            pos: Pos2::new(max_x, max_y),
+            uv: WHITE_UV,
+            color,
+        },
+        Vertex {
+            pos: Pos2::new(min_x, max_y),
+            uv: WHITE_UV,
+            color,
+        },
+    ]);
+    mesh.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+}
+
+#[inline]
+pub(crate) fn push_dot_to_mesh(mesh: &mut Mesh, cx: f32, cy: f32, radius: f32, color: Color32) {
+    let r = radius.max(0.55);
+    if r <= 1.8 {
+        push_axis_rect_to_mesh(mesh, cx - r, cy - r, cx + r, cy + r, color);
+        return;
+    }
+    const SEGMENTS: usize = 8;
+    let center_idx = mesh.vertices.len() as u32;
+    mesh.vertices.push(Vertex {
+        pos: Pos2::new(cx, cy),
+        uv: WHITE_UV,
+        color,
+    });
+    for i in 0..SEGMENTS {
+        let ang = (i as f32) * std::f32::consts::TAU / (SEGMENTS as f32);
+        mesh.vertices.push(Vertex {
+            pos: Pos2::new(cx + r * ang.cos(), cy + r * ang.sin()),
+            uv: WHITE_UV,
+            color,
+        });
+    }
+    for i in 0..SEGMENTS {
+        let next = (i + 1) % SEGMENTS;
+        mesh.indices.extend_from_slice(&[
+            center_idx,
+            center_idx + 1 + i as u32,
+            center_idx + 1 + next as u32,
+        ]);
+    }
+}
+
+#[inline]
+pub(crate) fn push_segment_quad_to_mesh(
+    mesh: &mut Mesh,
+    p0: Pos2,
+    p1: Pos2,
+    half_width: f32,
+    color: Color32,
+) {
+    let delta = p1 - p0;
+    let len = delta.length();
+    if len <= 1e-4 {
+        return;
+    }
+    let nx = -delta.y / len * half_width;
+    let ny = delta.x / len * half_width;
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.extend_from_slice(&[
+        Vertex {
+            pos: Pos2::new(p0.x + nx, p0.y + ny),
+            uv: WHITE_UV,
+            color,
+        },
+        Vertex {
+            pos: Pos2::new(p1.x + nx, p1.y + ny),
+            uv: WHITE_UV,
+            color,
+        },
+        Vertex {
+            pos: Pos2::new(p1.x - nx, p1.y - ny),
+            uv: WHITE_UV,
+            color,
+        },
+        Vertex {
+            pos: Pos2::new(p0.x - nx, p0.y - ny),
+            uv: WHITE_UV,
+            color,
+        },
+    ]);
+    mesh.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+}
 
 /// Transformasikan `Mesh` goresan yang di-cache dalam koordinat lokal halaman (`0..width`, `0..height`)
 /// ke koordinat layar terkini berdasarkan `origin` kertas (`rect.min`) dan faktor `zoom`.
@@ -36,153 +182,180 @@ fn visible_step_range(
 }
 
 pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate, zoom: f32) {
+    if matches!(template, PageTemplate::Blank) {
+        return;
+    }
     let spacing = (30.0 * zoom).max(0.5);
     let vis = rect.intersect(painter.clip_rect().expand(spacing * 1.5));
     if !vis.is_positive() {
         return;
     }
     let line_color = Color32::from_rgb(220, 226, 231);
+    let dot_col = Color32::from_rgb(204, 211, 218);
+    let mut mesh = Mesh::default();
+
+    let add_horiz_lines =
+        |mesh: &mut Mesh, start_y: f32, end_y: f32, step_y: f32, half_t: f32, col: Color32| {
+            let x0 = vis.left().max(rect.left());
+            let x1 = vis.right().min(rect.right());
+            if x1 <= x0 || end_y <= start_y {
+                return;
+            }
+            let est_rows = (((end_y - start_y) / step_y).ceil().max(0.0) as usize).min(2048);
+            mesh.vertices.reserve(est_rows * 4);
+            mesh.indices.reserve(est_rows * 6);
+            let mut y = start_y;
+            while y < end_y {
+                push_axis_rect_to_mesh(mesh, x0, y - half_t, x1, y + half_t, col);
+                y += step_y;
+            }
+        };
+
+    let add_vert_lines =
+        |mesh: &mut Mesh, start_x: f32, end_x: f32, step_x: f32, half_t: f32, col: Color32| {
+            let y0 = vis.top().max(rect.top());
+            let y1 = vis.bottom().min(rect.bottom());
+            if y1 <= y0 || end_x <= start_x {
+                return;
+            }
+            let est_cols = (((end_x - start_x) / step_x).ceil().max(0.0) as usize).min(2048);
+            mesh.vertices.reserve(est_cols * 4);
+            mesh.indices.reserve(est_cols * 6);
+            let mut x = start_x;
+            while x < end_x {
+                push_axis_rect_to_mesh(mesh, x - half_t, y0, x + half_t, y1, col);
+                x += step_x;
+            }
+        };
 
     match template {
         PageTemplate::Blank => {}
         PageTemplate::Ruled => {
-            let (mut y, y_end) =
-                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), spacing);
-            let x0 = vis.left().max(rect.left());
-            let x1 = vis.right().min(rect.right());
-            while y < y_end {
-                painter.line_segment(
-                    [Pos2::new(x0, y), Pos2::new(x1, y)],
-                    Stroke::new(0.8_f32, line_color),
-                );
-                y += spacing;
-            }
+            let (sp, af) = adaptive_pattern_step(30.0, zoom, 5.0);
+            let (y_start, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
+            add_horiz_lines(
+                &mut mesh,
+                y_start,
+                y_end,
+                sp,
+                0.4,
+                scale_alpha(line_color, af),
+            );
         }
         PageTemplate::RuledNarrow => {
-            let sp = (20.0 * zoom).max(0.5);
-            let (mut y, y_end) =
+            let (sp, af) = adaptive_pattern_step(20.0, zoom, 5.0);
+            let (y_start, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
-            let x0 = vis.left().max(rect.left());
-            let x1 = vis.right().min(rect.right());
-            while y < y_end {
-                painter.line_segment(
-                    [Pos2::new(x0, y), Pos2::new(x1, y)],
-                    Stroke::new(0.7_f32, line_color),
-                );
-                y += sp;
-            }
+            add_horiz_lines(
+                &mut mesh,
+                y_start,
+                y_end,
+                sp,
+                0.35,
+                scale_alpha(line_color, af),
+            );
         }
         PageTemplate::RuledWide => {
-            let sp = (40.0 * zoom).max(0.5);
-            let (mut y, y_end) =
+            let (sp, af) = adaptive_pattern_step(40.0, zoom, 5.0);
+            let (y_start, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
-            let x0 = vis.left().max(rect.left());
-            let x1 = vis.right().min(rect.right());
-            while y < y_end {
-                painter.line_segment(
-                    [Pos2::new(x0, y), Pos2::new(x1, y)],
-                    Stroke::new(0.85_f32, line_color),
-                );
-                y += sp;
-            }
+            add_horiz_lines(
+                &mut mesh,
+                y_start,
+                y_end,
+                sp,
+                0.425,
+                scale_alpha(line_color, af),
+            );
         }
         PageTemplate::Grid => {
-            let (mut y, y_end) =
-                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), spacing);
-            let x0 = vis.left().max(rect.left());
-            let x1 = vis.right().min(rect.right());
-            while y < y_end {
-                painter.line_segment(
-                    [Pos2::new(x0, y), Pos2::new(x1, y)],
-                    Stroke::new(0.8_f32, line_color),
-                );
-                y += spacing;
-            }
-            let (mut x, x_end) =
-                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), spacing);
-            let y0 = vis.top().max(rect.top());
-            let y1 = vis.bottom().min(rect.bottom());
-            while x < x_end {
-                painter.line_segment(
-                    [Pos2::new(x, y0), Pos2::new(x, y1)],
-                    Stroke::new(0.8_f32, line_color),
-                );
-                x += spacing;
-            }
+            let (sp, af) = adaptive_pattern_step(30.0, zoom, 5.0);
+            let col = scale_alpha(line_color, af);
+            let (y_start, y_end) =
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
+            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.4, col);
+            let (x_start, x_end) =
+                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
+            add_vert_lines(&mut mesh, x_start, x_end, sp, 0.4, col);
         }
         PageTemplate::GridFine => {
-            let sp = (15.0 * zoom).max(0.5);
-            let (mut y, y_end) =
+            let (sp, af) = adaptive_pattern_step(15.0, zoom, 7.0);
+            let col = scale_alpha(line_color, af);
+            let (y_start, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
-            let x0 = vis.left().max(rect.left());
-            let x1 = vis.right().min(rect.right());
-            while y < y_end {
-                painter.line_segment(
-                    [Pos2::new(x0, y), Pos2::new(x1, y)],
-                    Stroke::new(0.6_f32, line_color),
-                );
-                y += sp;
-            }
-            let (mut x, x_end) =
+            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.3, col);
+            let (x_start, x_end) =
                 visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
-            let y0 = vis.top().max(rect.top());
-            let y1 = vis.bottom().min(rect.bottom());
-            while x < x_end {
-                painter.line_segment(
-                    [Pos2::new(x, y0), Pos2::new(x, y1)],
-                    Stroke::new(0.6_f32, line_color),
-                );
-                x += sp;
-            }
+            add_vert_lines(&mut mesh, x_start, x_end, sp, 0.3, col);
         }
         PageTemplate::Dotted => {
+            let (sp, af) = adaptive_pattern_step(30.0, zoom, 7.0);
+            let col = scale_alpha(dot_col, af);
             let (mut y, y_end) =
-                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), spacing);
+                visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
             let (x_start, x_end) =
-                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), spacing);
-            let dot_col = Color32::from_rgb(204, 211, 218);
+                visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
+            if y < y_end && x_start < x_end {
+                let cols = (((x_end - x_start) / sp).ceil().max(0.0) as usize).min(512);
+                let rows = (((y_end - y) / sp).ceil().max(0.0) as usize).min(512);
+                mesh.vertices.reserve(rows * cols * 4);
+                mesh.indices.reserve(rows * cols * 6);
+            }
             while y < y_end {
                 let mut x = x_start;
                 while x < x_end {
-                    painter.circle_filled(Pos2::new(x, y), 1.0, dot_col);
-                    x += spacing;
+                    push_dot_to_mesh(&mut mesh, x, y, 1.0, col);
+                    x += sp;
                 }
-                y += spacing;
+                y += sp;
             }
         }
         PageTemplate::DottedFine => {
-            let sp = (15.0 * zoom).max(0.5);
+            let (sp, af) = adaptive_pattern_step(15.0, zoom, 7.0);
+            let col = scale_alpha(dot_col, af);
             let (mut y, y_end) =
                 visible_step_range(rect.top(), rect.bottom(), vis.top(), vis.bottom(), sp);
             let (x_start, x_end) =
                 visible_step_range(rect.left(), rect.right(), vis.left(), vis.right(), sp);
-            let dot_col = Color32::from_rgb(204, 211, 218);
+            if y < y_end && x_start < x_end {
+                let cols = (((x_end - x_start) / sp).ceil().max(0.0) as usize).min(512);
+                let rows = (((y_end - y) / sp).ceil().max(0.0) as usize).min(512);
+                mesh.vertices.reserve(rows * cols * 4);
+                mesh.indices.reserve(rows * cols * 6);
+            }
             while y < y_end {
                 let mut x = x_start;
                 while x < x_end {
-                    painter.circle_filled(Pos2::new(x, y), 0.75, dot_col);
+                    push_dot_to_mesh(&mut mesh, x, y, 0.75, col);
                     x += sp;
                 }
                 y += sp;
             }
         }
         PageTemplate::Isometric => {
-            let dx = (30.0 * zoom).max(0.5);
-            let dy = (30.0 * 0.8660254 * zoom).max(0.5);
-            let dot_col = Color32::from_rgb(204, 211, 218);
+            let (dx, af) = adaptive_pattern_step(30.0, zoom, 7.0);
+            let dy = (dx * 0.8660254).max(0.5);
+            let col = scale_alpha(dot_col, af);
             let start_k = ((vis.top() - rect.top()) / dy).floor().max(1.0) as usize;
             let mut row = start_k - 1;
             let mut y = rect.top() + (start_k as f32) * dy;
             let y_end = vis.bottom().min(rect.bottom());
             let vis_x_min = vis.left();
             let x_end = vis.right().min(rect.right());
+            if y < y_end && vis_x_min < x_end {
+                let cols = (((x_end - vis_x_min) / dx).ceil().max(0.0) as usize).min(512);
+                let rows = (((y_end - y) / dy).ceil().max(0.0) as usize).min(512);
+                mesh.vertices.reserve(rows * cols * 4);
+                mesh.indices.reserve(rows * cols * 6);
+            }
             while y < y_end {
                 let x_offset = if row % 2 == 1 { dx * 0.5 } else { 0.0 };
                 let x_origin = rect.left() + x_offset;
                 let first_xk = ((vis_x_min - x_origin) / dx).floor().max(1.0);
                 let mut x = x_origin + first_xk * dx;
                 while x < x_end {
-                    painter.circle_filled(Pos2::new(x, y), 0.9, dot_col);
+                    push_dot_to_mesh(&mut mesh, x, y, 0.9, col);
                     x += dx;
                 }
                 y += dy;
@@ -190,44 +363,41 @@ pub fn draw_paper_pattern(painter: &Painter, rect: Rect, template: PageTemplate,
             }
         }
         PageTemplate::Cornell => {
-            let line_color = Color32::from_rgb(200, 210, 220);
+            let guide_col = Color32::from_rgb(200, 210, 220);
+            let (sp, af) = adaptive_pattern_step(30.0, zoom, 5.0);
+            let ruled_col = scale_alpha(Color32::from_rgb(230, 235, 240), af);
             let summary_y = rect.bottom() - rect.height() * 0.16;
             let cue_x = rect.left() + rect.width() * 0.28;
 
-            // Ruled lines in main area (dibatasi viewport terlihat)
-            let start_k = ((vis.top() - (rect.top() + spacing * 0.5)) / spacing)
+            let start_k = ((vis.top() - (rect.top() + spacing * 0.5)) / sp)
                 .floor()
                 .max(1.0);
-            let mut y = rect.top() + spacing * 0.5 + start_k * spacing;
+            let y_start = rect.top() + spacing * 0.5 + start_k * sp;
             let y_end = vis.bottom().min(summary_y);
-            let x0 = vis.left().max(rect.left());
-            let x1 = vis.right().min(rect.right());
-            while y < y_end {
-                painter.line_segment(
-                    [Pos2::new(x0, y), Pos2::new(x1, y)],
-                    Stroke::new(0.8_f32, Color32::from_rgb(230, 235, 240)),
-                );
-                y += spacing;
-            }
+            add_horiz_lines(&mut mesh, y_start, y_end, sp, 0.4, ruled_col);
 
-            // Cue vertical line
-            painter.line_segment(
-                [
-                    Pos2::new(cue_x, rect.top() + rect.height() * 0.04),
-                    Pos2::new(cue_x, summary_y),
-                ],
-                Stroke::new(1.5_f32, line_color),
+            // Cue vertical line & Summary horizontal line
+            push_axis_rect_to_mesh(
+                &mut mesh,
+                cue_x - 0.75,
+                rect.top() + rect.height() * 0.04,
+                cue_x + 0.75,
+                summary_y,
+                guide_col,
             );
-
-            // Summary horizontal line
-            painter.line_segment(
-                [
-                    Pos2::new(rect.left(), summary_y),
-                    Pos2::new(rect.right(), summary_y),
-                ],
-                Stroke::new(1.5_f32, line_color),
+            push_axis_rect_to_mesh(
+                &mut mesh,
+                rect.left(),
+                summary_y - 0.75,
+                rect.right(),
+                summary_y + 0.75,
+                guide_col,
             );
         }
+    }
+
+    if !mesh.is_empty() {
+        painter.add(mesh);
     }
 }
 
