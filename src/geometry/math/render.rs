@@ -1,0 +1,275 @@
+use super::ast::MathLineDash;
+use super::layout::{MathLayout, MathLayoutItem};
+use eframe::egui::{self, Color32, Painter, Pos2, Stroke};
+
+impl MathLayout {
+    /// Render tata letak matematika, tabel, grafik, dan geometri langsung ke canvas `egui::Painter`
+    pub fn render(&self, painter: &Painter, pos: Pos2, zoom: f32, rotation: f32, color: Color32) {
+        let center = Pos2::new(
+            pos.x + self.width * zoom * 0.5,
+            pos.y + self.height * zoom * 0.5,
+        );
+        let cos_a = rotation.cos();
+        let sin_a = rotation.sin();
+        let rot_pt = |pt: Pos2| -> Pos2 {
+            if rotation.abs() < 1e-4 {
+                pt
+            } else {
+                let dx = pt.x - center.x;
+                let dy = pt.y - center.y;
+                Pos2::new(
+                    center.x + dx * cos_a - dy * sin_a,
+                    center.y + dx * sin_a + dy * cos_a,
+                )
+            }
+        };
+        let to_screen = |local: Pos2| -> Pos2 {
+            rot_pt(Pos2::new(pos.x + local.x * zoom, pos.y + local.y * zoom))
+        };
+
+        let draw_styled_seg = |p1: Pos2, p2: Pos2, sw: f32, col: Color32, dash: MathLineDash| {
+            let stroke = Stroke::new(sw, col);
+            match dash {
+                MathLineDash::Solid => {
+                    painter.line_segment([p1, p2], stroke);
+                }
+                MathLineDash::Dashed | MathLineDash::Dotted => {
+                    let d = p2 - p1;
+                    let len = d.length();
+                    if len <= 1e-3 {
+                        return;
+                    }
+                    let (dash_len, gap_len) = if dash == MathLineDash::Dashed {
+                        ((5.0 * zoom).clamp(3.0, 14.0), (3.5 * zoom).clamp(2.5, 10.0))
+                    } else {
+                        ((1.8 * zoom).clamp(1.2, 5.0), (3.2 * zoom).clamp(2.0, 9.0))
+                    };
+                    let u = d / len;
+                    let mut dist = 0.0_f32;
+                    while dist < len {
+                        let seg_end = (dist + dash_len).min(len);
+                        painter.line_segment([p1 + u * dist, p1 + u * seg_end], stroke);
+                        dist += dash_len + gap_len;
+                    }
+                }
+            }
+        };
+
+        let draw_arrowhead = |tip: Pos2, from: Pos2, sw: f32, col: Color32| {
+            let dir = tip - from;
+            let len = dir.length();
+            if len <= 1e-3 {
+                return;
+            }
+            let u = dir / len;
+            let perp = egui::Vec2::new(-u.y, u.x);
+            let head_len = (7.5 * zoom).max(sw * 3.0).clamp(5.0, 14.0);
+            let head_half_w = head_len * 0.42;
+            let base = tip - u * head_len;
+            painter.add(egui::Shape::convex_polygon(
+                vec![tip, base + perp * head_half_w, base - perp * head_half_w],
+                col,
+                Stroke::NONE,
+            ));
+        };
+
+        for item in &self.items {
+            match item {
+                MathLayoutItem::Glyph {
+                    text,
+                    font_size,
+                    is_italic,
+                    pos: gpos,
+                } => {
+                    let scaled_font = crate::model::quantize_canvas_font_size(*font_size * zoom);
+                    let font_id = egui::FontId::new(scaled_font, egui::FontFamily::Proportional);
+                    let final_pos = to_screen(*gpos);
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(
+                        text,
+                        0.0,
+                        egui::TextFormat {
+                            font_id,
+                            color,
+                            italics: *is_italic,
+                            ..Default::default()
+                        },
+                    );
+                    let galley = painter.layout_job(job);
+                    let mut text_shape = egui::epaint::TextShape::new(final_pos, galley, color);
+                    if rotation.abs() > 1e-4 {
+                        text_shape.angle = rotation;
+                    }
+                    painter.add(text_shape);
+                }
+                MathLayoutItem::ColoredGlyph {
+                    text,
+                    font_size,
+                    is_italic,
+                    is_bold,
+                    pos: gpos,
+                    color: item_col,
+                } => {
+                    let eff_col = item_col.unwrap_or(color);
+                    let scaled_font = crate::model::quantize_canvas_font_size(*font_size * zoom);
+                    let (fam, needs_faux_bold) = painter.fonts(|fonts| {
+                        let reg = fonts.families();
+                        crate::model::FontFamilyPreset::SansSerif
+                            .resolve_egui_font_family(*is_bold, |f| reg.contains(f))
+                    });
+                    let font_id = egui::FontId::new(scaled_font, fam);
+                    let final_pos = to_screen(*gpos);
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(
+                        text,
+                        0.0,
+                        egui::TextFormat {
+                            font_id,
+                            color: eff_col,
+                            italics: *is_italic,
+                            ..Default::default()
+                        },
+                    );
+                    let galley = painter.layout_job(job);
+                    let mut text_shape =
+                        egui::epaint::TextShape::new(final_pos, galley.clone(), eff_col);
+                    if rotation.abs() > 1e-4 {
+                        text_shape.angle = rotation;
+                    }
+                    painter.add(text_shape);
+                    if needs_faux_bold {
+                        let bd = (scaled_font * 0.035).clamp(0.5, 2.0);
+                        let mut bshape = egui::epaint::TextShape::new(
+                            final_pos + egui::Vec2::new(bd * cos_a, bd * sin_a),
+                            galley,
+                            eff_col,
+                        );
+                        if rotation.abs() > 1e-4 {
+                            bshape.angle = rotation;
+                        }
+                        painter.add(bshape);
+                    }
+                }
+                MathLayoutItem::Line {
+                    start,
+                    end,
+                    stroke_width,
+                } => {
+                    painter.line_segment(
+                        [to_screen(*start), to_screen(*end)],
+                        Stroke::new((*stroke_width * zoom).max(1.0), color),
+                    );
+                }
+                MathLayoutItem::StyledLine {
+                    start,
+                    end,
+                    stroke_width,
+                    color: item_col,
+                    dash,
+                    arrow_start,
+                    arrow_end,
+                } => {
+                    let eff_col = item_col.unwrap_or(color);
+                    let sw = (*stroke_width * zoom).max(0.8);
+                    let p1 = to_screen(*start);
+                    let p2 = to_screen(*end);
+                    draw_styled_seg(p1, p2, sw, eff_col, *dash);
+                    if *arrow_end {
+                        draw_arrowhead(p2, p1, sw, eff_col);
+                    }
+                    if *arrow_start {
+                        draw_arrowhead(p1, p2, sw, eff_col);
+                    }
+                }
+                MathLayoutItem::Polyline {
+                    points,
+                    stroke_width,
+                    color: item_col,
+                    dash,
+                    arrow_start,
+                    arrow_end,
+                } => {
+                    if points.len() < 2 {
+                        continue;
+                    }
+                    let eff_col = item_col.unwrap_or(color);
+                    let sw = (*stroke_width * zoom).max(0.8);
+                    let screen_pts: Vec<Pos2> = points.iter().map(|&p| to_screen(p)).collect();
+                    for w in screen_pts.windows(2) {
+                        draw_styled_seg(w[0], w[1], sw, eff_col, *dash);
+                    }
+                    if *arrow_end {
+                        let n = screen_pts.len();
+                        draw_arrowhead(screen_pts[n - 1], screen_pts[n - 2], sw, eff_col);
+                    }
+                    if *arrow_start {
+                        draw_arrowhead(screen_pts[0], screen_pts[1], sw, eff_col);
+                    }
+                }
+                MathLayoutItem::Polygon {
+                    points,
+                    fill,
+                    stroke_color,
+                    stroke_width,
+                } => {
+                    if points.len() < 3 {
+                        continue;
+                    }
+                    let screen_pts: Vec<Pos2> = points.iter().map(|&p| to_screen(p)).collect();
+                    if let Some(fill_col) = fill {
+                        painter.add(egui::Shape::convex_polygon(
+                            screen_pts.clone(),
+                            *fill_col,
+                            Stroke::NONE,
+                        ));
+                    }
+                    if let Some(sc) = stroke_color {
+                        let stroke = Stroke::new((*stroke_width * zoom).max(0.4), *sc);
+                        for i in 0..screen_pts.len() {
+                            let j = (i + 1) % screen_pts.len();
+                            painter.line_segment([screen_pts[i], screen_pts[j]], stroke);
+                        }
+                    } else if fill.is_none() {
+                        let stroke = Stroke::new((*stroke_width * zoom).max(0.4), color);
+                        for i in 0..screen_pts.len() {
+                            let j = (i + 1) % screen_pts.len();
+                            painter.line_segment([screen_pts[i], screen_pts[j]], stroke);
+                        }
+                    }
+                }
+                MathLayoutItem::Ellipse {
+                    center: ec,
+                    rx,
+                    ry,
+                    fill,
+                    stroke_color,
+                    stroke_width,
+                } => {
+                    let segs = 36;
+                    let mut pts = Vec::with_capacity(segs);
+                    for k in 0..segs {
+                        let a = (k as f32 / segs as f32) * std::f32::consts::TAU;
+                        pts.push(to_screen(Pos2::new(
+                            ec.x + *rx * a.cos(),
+                            ec.y + *ry * a.sin(),
+                        )));
+                    }
+                    if let Some(fill_col) = fill {
+                        painter.add(egui::Shape::convex_polygon(
+                            pts.clone(),
+                            *fill_col,
+                            Stroke::NONE,
+                        ));
+                    }
+                    if let Some(sc) = stroke_color {
+                        let stroke = Stroke::new((*stroke_width * zoom).max(0.8), *sc);
+                        for i in 0..pts.len() {
+                            let j = (i + 1) % pts.len();
+                            painter.line_segment([pts[i], pts[j]], stroke);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
