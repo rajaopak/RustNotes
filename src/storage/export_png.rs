@@ -1349,67 +1349,33 @@ pub(crate) fn render_page_to_rgba_image_at_scale(
                             eframe::egui::Pos2::new(poly[i + 1].x * scale, poly[i + 1].y * scale);
                         draw_capsule_segment(&mut img, p1, p2, r_stroke, stroke_rgba);
                     }
+                    let mut draw_arrow =
+                        |tip_pt: crate::model::Point2D, tail_pt: crate::model::Point2D| {
+                            let dir = crate::model::Point2D::new(
+                                (tip_pt.x - tail_pt.x) * scale,
+                                (tip_pt.y - tail_pt.y) * scale,
+                            );
+                            if dir.x * dir.x + dir.y * dir.y > 1e-6 {
+                                let arrow_len = (style.stroke_width * 3.5 * scale).max(8.0 * scale);
+                                let [t, l, r] = crate::geometry::arrowhead_geometry(
+                                    crate::model::Point2D::new(tip_pt.x * scale, tip_pt.y * scale),
+                                    dir,
+                                    arrow_len,
+                                    arrow_len,
+                                );
+                                let tp = eframe::egui::Pos2::new(t.x, t.y);
+                                let lp = eframe::egui::Pos2::new(l.x, l.y);
+                                let rp = eframe::egui::Pos2::new(r.x, r.y);
+                                draw_capsule_segment(&mut img, tp, lp, r_stroke, stroke_rgba);
+                                draw_capsule_segment(&mut img, tp, rp, r_stroke, stroke_rgba);
+                                draw_capsule_segment(&mut img, lp, rp, r_stroke, stroke_rgba);
+                            }
+                        };
                     if style.end_marker == crate::model::MarkerKind::Arrow {
-                        let last = poly[poly.len() - 1];
-                        let prev = poly[poly.len() - 2];
-                        let dx = (last.x - prev.x) * scale;
-                        let dy = (last.y - prev.y) * scale;
-                        let len = (dx * dx + dy * dy).sqrt();
-                        if len > 0.001 {
-                            let dir_x = dx / len;
-                            let dir_y = dy / len;
-                            let perp_x = -dir_y;
-                            let perp_y = dir_x;
-                            let arrow_len = (style.stroke_width * 3.5 * scale).max(8.0 * scale);
-                            let arrow_half_w = arrow_len * 0.5;
-                            let tip = eframe::egui::Pos2::new(last.x * scale, last.y * scale);
-                            let base_center =
-                                tip - eframe::egui::Vec2::new(dir_x * arrow_len, dir_y * arrow_len);
-                            let left = base_center
-                                + eframe::egui::Vec2::new(
-                                    perp_x * arrow_half_w,
-                                    perp_y * arrow_half_w,
-                                );
-                            let right = base_center
-                                - eframe::egui::Vec2::new(
-                                    perp_x * arrow_half_w,
-                                    perp_y * arrow_half_w,
-                                );
-                            draw_capsule_segment(&mut img, tip, left, r_stroke, stroke_rgba);
-                            draw_capsule_segment(&mut img, tip, right, r_stroke, stroke_rgba);
-                            draw_capsule_segment(&mut img, left, right, r_stroke, stroke_rgba);
-                        }
+                        draw_arrow(poly[poly.len() - 1], poly[poly.len() - 2]);
                     }
                     if style.start_marker == crate::model::MarkerKind::Arrow {
-                        let first = poly[0];
-                        let next = poly[1];
-                        let dx = (first.x - next.x) * scale;
-                        let dy = (first.y - next.y) * scale;
-                        let len = (dx * dx + dy * dy).sqrt();
-                        if len > 0.001 {
-                            let dir_x = dx / len;
-                            let dir_y = dy / len;
-                            let perp_x = -dir_y;
-                            let perp_y = dir_x;
-                            let arrow_len = (style.stroke_width * 3.5 * scale).max(8.0 * scale);
-                            let arrow_half_w = arrow_len * 0.5;
-                            let tip = eframe::egui::Pos2::new(first.x * scale, first.y * scale);
-                            let base_center =
-                                tip - eframe::egui::Vec2::new(dir_x * arrow_len, dir_y * arrow_len);
-                            let left = base_center
-                                + eframe::egui::Vec2::new(
-                                    perp_x * arrow_half_w,
-                                    perp_y * arrow_half_w,
-                                );
-                            let right = base_center
-                                - eframe::egui::Vec2::new(
-                                    perp_x * arrow_half_w,
-                                    perp_y * arrow_half_w,
-                                );
-                            draw_capsule_segment(&mut img, tip, left, r_stroke, stroke_rgba);
-                            draw_capsule_segment(&mut img, tip, right, r_stroke, stroke_rgba);
-                            draw_capsule_segment(&mut img, left, right, r_stroke, stroke_rgba);
-                        }
+                        draw_arrow(poly[0], poly[1]);
                     }
                 }
             }

@@ -1,6 +1,4 @@
 use crate::model::ShapeKind;
-use eframe::egui::Pos2;
-use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ActiveTool {
@@ -22,12 +20,6 @@ pub enum ActiveTool {
 pub enum EraserMode {
     Partial,
     WholeStroke,
-}
-
-#[derive(Clone, Debug)]
-pub struct LaserTrailPoint {
-    pub pos: Pos2,
-    pub time: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

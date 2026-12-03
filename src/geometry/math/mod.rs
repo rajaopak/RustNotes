@@ -114,7 +114,6 @@ pub enum MathToken {
     BracketClose,    // ']'
     ParenOpen,       // '('
     ParenClose,      // ')'
-    EnvBlock(String),
 }
 
 /// Node Pohon Sintaks Abstrak (AST) Formula Matematika, Tabel, Grafik & Geometri
@@ -823,10 +822,6 @@ fn parse_single_item(tokens: &[MathToken], cursor: &mut usize) -> Result<MathNod
             let ch = *c;
             *cursor += 1;
             Ok(MathNode::Symbol(ch))
-        }
-        MathToken::EnvBlock(_) => {
-            *cursor += 1;
-            Ok(MathNode::Space(0.0))
         }
     }
 }

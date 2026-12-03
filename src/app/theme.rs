@@ -1,4 +1,4 @@
-use crate::model::{AppLanguage, FONT_FAMILY_UI_MEDIUM, ThemeMode};
+use crate::model::{FONT_FAMILY_UI_MEDIUM, ThemeMode};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Margin, RichText, Sense,
     Stroke, StrokeKind, TextStyle, Vec2, Visuals, epaint::Shadow,
@@ -175,10 +175,6 @@ impl UiPalette {
         }
     }
 
-    pub fn theme_toggle_label(mode: ThemeMode, lang: AppLanguage) -> &'static str {
-        mode.label_tr(lang)
-    }
-
     pub fn floating_shadow(&self) -> Shadow {
         if self.is_dark {
             Shadow {
@@ -214,24 +210,6 @@ impl UiPalette {
                 Color32::from_rgba_unmultiplied(s.color.r(), s.color.g(), s.color.b(), scaled_a);
         }
         s
-    }
-
-    pub fn card_shadow(&self) -> Shadow {
-        if self.is_dark {
-            Shadow {
-                offset: [0, 2],
-                blur: 8,
-                spread: 0,
-                color: Color32::from_rgba_unmultiplied(0, 0, 0, 64),
-            }
-        } else {
-            Shadow {
-                offset: [0, 1],
-                blur: 3,
-                spread: 0,
-                color: Color32::from_rgba_unmultiplied(28, 25, 23, 12),
-            }
-        }
     }
 
     /// Bernilai `true` apabila permukaan bilah sangat transparan (`A < 90`, bukan aditif warna)

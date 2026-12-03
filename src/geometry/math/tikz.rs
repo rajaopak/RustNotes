@@ -145,7 +145,6 @@ pub struct TikzStyle {
     pub step: Option<f64>,
     pub surf: bool,
     pub mesh: bool,
-    pub shader_flat: bool,
     pub colormap: Option<ColormapKind>,
 }
 
@@ -174,7 +173,6 @@ impl Default for TikzStyle {
             step: None,
             surf: false,
             mesh: false,
-            shader_flat: false,
             colormap: None,
         }
     }
@@ -497,9 +495,6 @@ fn parse_tikz_style(opts_str: &str, default_draw: bool, default_fill: bool) -> T
                     if let Ok(n) = v.parse::<usize>() {
                         st.samples_y = Some(n.clamp(6, 64));
                     }
-                }
-                "shader" => {
-                    st.shader_flat = v.eq_ignore_ascii_case("flat");
                 }
                 "step" => {
                     if let Some(sv) = parse_length_num(v)

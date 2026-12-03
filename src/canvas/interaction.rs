@@ -127,7 +127,7 @@ fn hits_selection_or_diagram_handle(
         }
     } else if matches!(state.current_tool, ActiveTool::Lasso | ActiveTool::Shape(_))
         && let Some(frame) = &sel.frame
-        && !sel.is_selection_fully_locked
+        && !sel.all_locked
     {
         let handle_dist = 14.0 / state.zoom;
         if hit_test_transform_handles(
@@ -532,7 +532,7 @@ fn handle_drag_started(
         }
     } else if matches!(state.current_tool, ActiveTool::Lasso | ActiveTool::Shape(_))
         && let Some(frame) = &sel.frame
-        && !sel.is_selection_fully_locked
+        && !sel.all_locked
     {
         let handle_dist = 14.0 / state.zoom;
         if let Some(h_kind) = hit_test_transform_handles(
@@ -874,7 +874,7 @@ fn handle_drag_moved(
                 if state.selected_ids.contains(&obj.id().to_string()) && !obj.is_locked() {
                     translate_object(obj, dx, dy);
                     let id = obj.id().to_string();
-                    state.mesh_cache.retain(|(k, _), _| k != &id);
+                    state.invalidate_mesh_for_id(&id);
                 }
             }
             state.drag_start_pos = Some(page_p);
@@ -945,7 +945,7 @@ fn handle_drag_moved(
                         if state.selected_ids.contains(&obj.id().to_string()) {
                             crate::geometry::rotate_object(obj, pivot, angle);
                             let id = obj.id().to_string();
-                            state.mesh_cache.retain(|(k, _), _| k != &id);
+                            state.invalidate_mesh_for_id(&id);
                         }
                     }
                     state.drag_start_pos = Some(page_p);
@@ -1317,7 +1317,7 @@ fn handle_drag_moved(
                     _ => {}
                 }
                 let id = obj.id().to_string();
-                state.mesh_cache.retain(|(k, _), _| k != &id);
+                state.invalidate_mesh_for_id(&id);
                 state.drag_start_pos = Some(page_p);
                 ui.ctx().request_repaint();
             } else {
@@ -1419,7 +1419,7 @@ fn handle_drag_moved(
                         }
                         scale_object(obj, origin, scale_x, scale_y);
                         let id = obj.id().to_string();
-                        state.mesh_cache.retain(|(k, _), _| k != &id);
+                        state.invalidate_mesh_for_id(&id);
                     }
                 }
                 state.drag_start_pos = Some(page_p);
@@ -2506,7 +2506,7 @@ pub(crate) fn hit_test_quick_diagram_dot(
 
     // Hindari menangkap handle resize tepi atau rotasi ketika kursor lebih dekat ke handle tersebut
     if matches!(state.current_tool, ActiveTool::Lasso | ActiveTool::Shape(_))
-        && !sel.is_selection_fully_locked
+        && !sel.all_locked
         && let Some(frame) = &sel.frame
     {
         let handle_dist = 14.0 / state.zoom;

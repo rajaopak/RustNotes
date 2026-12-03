@@ -59,7 +59,6 @@ pub struct RustNotesApp {
     pub(crate) new_notebook_title: String,
     pub(crate) new_notebook_template: PageTemplate,
     pub(crate) new_notebook_cover: Color32,
-    #[allow(dead_code)]
     pub(crate) new_notebook_paper_color: Color32,
     pub(crate) new_notebook_preset: PaperSizePreset,
     pub(crate) new_notebook_orientation: PageOrientation,
@@ -162,9 +161,8 @@ pub struct RustNotesApp {
     pub(crate) thumb_select_mode: bool,
     pub(crate) dragged_thumb_page: Option<usize>,
 
-    // Windows Clipboard Sequence & Timestamp Tracking
+    // Windows Clipboard Sequence Tracking
     pub(crate) win_clipboard_seq: u32,
-    pub(crate) win_clipboard_timestamp: Instant,
     pub(crate) last_v_key_down: bool,
     pub(crate) app_clipboard_win_seq: u32,
 }
@@ -393,7 +391,6 @@ impl RustNotesApp {
             thumb_select_mode: false,
             dragged_thumb_page: None,
             win_clipboard_seq: get_windows_clipboard_sequence(),
-            win_clipboard_timestamp: Instant::now(),
             last_v_key_down: false,
             app_clipboard_win_seq: 0,
         }

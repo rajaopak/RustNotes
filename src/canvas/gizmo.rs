@@ -21,13 +21,11 @@ pub struct SelectionData {
     pub frame: Option<crate::geometry::SelectionFrame>,
     pub rect: Option<Rect>,
     pub single_line: Option<(Pos2, Pos2)>,
-    pub single_shape: Option<(f32, f32, f32, f32, f32)>,
     pub single_connector: Option<(String, Option<Vec<Point2D>>)>,
     pub single_shape_quick_dots: Option<(String, Vec<QuickDiagramDot>)>,
     pub single_text_id: Option<String>,
     pub single_sticky_id: Option<String>,
     pub is_single_selected: bool,
-    pub is_selection_fully_locked: bool,
     pub has_shapes_selected: bool,
     pub any_locked: bool,
     pub all_locked: bool,
@@ -64,15 +62,6 @@ impl SelectionData {
         } else {
             None
         };
-        let single_shape = frame.as_ref().map(|f| {
-            (
-                f.pivot.x - f.local_size.x * 0.5,
-                f.pivot.y - f.local_size.y * 0.5,
-                f.local_size.x,
-                f.local_size.y,
-                f.rotation,
-            )
-        });
         let single_connector = if selected.len() == 1 {
             if let DrawObject::Connector { id, .. } = selected[0] {
                 Some((id.clone(), connector_polyline(selected[0], &page.objects)))
@@ -100,8 +89,6 @@ impl SelectionData {
         } else {
             None
         };
-        let is_selection_fully_locked =
-            !selected.is_empty() && selected.iter().all(|o| o.is_locked());
         let quick_dots = if selected.len() == 1
             && let DrawObject::Shape { id, locked, .. } = selected[0]
             && !*locked
@@ -136,13 +123,11 @@ impl SelectionData {
             frame,
             rect,
             single_line,
-            single_shape,
             single_connector,
             single_shape_quick_dots: quick_dots,
             single_text_id,
             single_sticky_id,
             is_single_selected: selected.len() == 1,
-            is_selection_fully_locked,
             has_shapes_selected,
             any_locked,
             all_locked,

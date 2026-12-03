@@ -64,7 +64,6 @@ impl RustNotesApp {
         let current_seq = get_windows_clipboard_sequence();
         if current_seq != self.win_clipboard_seq {
             self.win_clipboard_seq = current_seq;
-            self.win_clipboard_timestamp = Instant::now();
         }
 
         // 1. Zoom gestures: Ctrl+Scroll or Touchpad Pinch (Zoom sesuai arah/posisi kursor mouse)

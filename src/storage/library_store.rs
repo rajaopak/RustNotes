@@ -47,10 +47,6 @@ pub fn migrate(mut value: serde_json::Value) -> Result<Library, String> {
     serde_json::from_value(value).map_err(|e| format!("Failed to parse migrated library: {e}"))
 }
 
-pub fn load_library() -> LoadResult {
-    load_library_from_dir(&super::io::app_storage_dir())
-}
-
 pub fn load_library_from_dir(dir: &Path) -> LoadResult {
     let current_path = dir.join("library.json");
     let previous_path = dir.join("library.previous.json");
@@ -111,10 +107,6 @@ pub fn load_library_from_dir(dir: &Path) -> LoadResult {
         library: Library::default(),
         status: LoadStatus::LoadedDirect,
     }
-}
-
-pub fn save_library(library: &Library) -> Result<(), String> {
-    save_library_to_dir(&super::io::app_storage_dir(), library)
 }
 
 pub fn save_library_to_dir(dir: &Path, library: &Library) -> Result<(), String> {

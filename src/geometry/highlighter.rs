@@ -108,14 +108,6 @@ pub struct MaskTransform {
 
 impl MaskTransform {
     #[inline]
-    pub fn map_pos(&self, p: Pos2) -> Pos2 {
-        Pos2::new(
-            (p.x - self.origin_x) * self.scale,
-            (p.y - self.origin_y) * self.scale,
-        )
-    }
-
-    #[inline]
     pub fn map_pt(&self, pt: &StrokePoint) -> Pos2 {
         Pos2::new(
             (pt.x - self.origin_x) * self.scale,

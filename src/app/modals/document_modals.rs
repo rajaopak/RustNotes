@@ -1,8 +1,7 @@
 use super::super::icons::{self, Icon};
 use super::super::state::RustNotesApp;
 use super::super::theme::{
-    self, RADIUS_MD, ROW_COMPACT, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_META, TYPE_SECONDARY,
-    UiPalette,
+    self, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_META, TYPE_SECONDARY, UiPalette,
 };
 use crate::model::OutlineItem;
 use eframe::egui::{self, Align, Layout, RichText, Vec2};
@@ -400,9 +399,4 @@ impl RustNotesApp {
             });
         });
     }
-}
-
-#[allow(dead_code)]
-fn _unused_document_modals_tokens() -> (f32, f32, f32) {
-    (RADIUS_MD, ROW_COMPACT, SPACE_MD)
 }

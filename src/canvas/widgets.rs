@@ -44,14 +44,12 @@ fn floating_toolbar_bounds(ui: &Ui, canvas_rect: Rect) -> Rect {
 #[derive(Clone, Copy, Debug)]
 pub struct FloatingToolbarStyle {
     pub bg_color: Color32,
-    pub border_color: Color32,
     pub border_stroke: Stroke,
     pub primary_text_color: Color32,
     pub secondary_text_color: Color32,
     pub inactive_btn_bg: Color32,
     pub hovered_btn_bg: Color32,
     pub active_btn_bg: Color32,
-    pub divider_color: Color32,
     pub divider_stroke: Stroke,
     pub shadow: egui::epaint::Shadow,
     pub is_dark: bool,
@@ -62,14 +60,12 @@ impl FloatingToolbarStyle {
         let pal = UiPalette::from_visuals(ui.visuals());
         Self {
             bg_color: pal.bg_elevated,
-            border_color: pal.border_subtle,
             border_stroke: Stroke::NONE,
             primary_text_color: pal.text_primary,
             secondary_text_color: pal.text_secondary,
             inactive_btn_bg: pal.btn_neutral_bg,
             hovered_btn_bg: pal.btn_neutral_hover,
             active_btn_bg: pal.accent,
-            divider_color: pal.border_subtle,
             divider_stroke: Stroke::new(1.0_f32, pal.border_subtle),
             shadow: pal.floating_shadow(),
             is_dark: pal.is_dark,

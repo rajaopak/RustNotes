@@ -57,14 +57,7 @@ pub fn setup_panic_handler() {
     }));
 }
 
-/// Build unit test menulis log crash ke storage test yang terisolasi agar
-/// panic pada pengujian tidak mengotori folder log milik pengguna.
-#[cfg(test)]
-pub fn get_logs_dir() -> PathBuf {
-    crate::storage::app_storage_dir().join("logs")
-}
-
-#[cfg(not(test))]
+/// Mengembalikan direktori log crash (build test otomatis diarahkan ke storage test terisolasi).
 pub fn get_logs_dir() -> PathBuf {
     crate::storage::app_storage_dir().join("logs")
 }

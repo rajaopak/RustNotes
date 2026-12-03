@@ -386,7 +386,7 @@ fn parse_single_cell(raw: &str) -> TableCell {
         let pipe_cnt = spec_str.chars().filter(|&c| c == '|').count();
         if pipe_cnt >= 2 {
             right_border = TableBorder::Double;
-        } else if pipe_cnt == 1 && !spec_str.trim().starts_with('|') || pipe_cnt >= 2 {
+        } else if pipe_cnt == 1 && !spec_str.trim().starts_with('|') {
             right_border = TableBorder::Single;
         }
         s = inner.trim().to_string();

@@ -97,11 +97,13 @@ pub fn smooth_laser_points(pts: &[Pos2]) -> Vec<Pos2> {
 }
 
 /// Menghasilkan mesh pita segitiga (triangle strip) kontinu untuk layer laser dengan warna tetap.
+#[cfg(test)]
 pub fn tessellate_laser_layer(points: &[Pos2], width: f32, color: Color32) -> Mesh {
     tessellate_laser_layer_colored(points, width, |_| color)
 }
 
 /// Menghasilkan mesh pita segitiga (triangle strip) kontinu bebas pinch/spike untuk layer laser dengan warna per panjang busur.
+#[cfg(test)]
 pub fn tessellate_laser_layer_colored<F>(points: &[Pos2], width: f32, color_at: F) -> Mesh
 where
     F: Fn(f32) -> Color32,
@@ -282,6 +284,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 fn add_round_join_fan_colored(
     mesh: &mut Mesh,
     center_idx: u32,
@@ -325,6 +328,7 @@ fn add_round_join_fan_colored(
     }
 }
 
+#[cfg(test)]
 fn add_semicircle_cap(
     mesh: &mut Mesh,
     center: Pos2,
@@ -355,6 +359,7 @@ fn add_semicircle_cap(
     }
 }
 
+#[cfg(test)]
 fn add_round_cap(mesh: &mut Mesh, center: Pos2, radius: f32, color: Color32, segments: usize) {
     let center_idx = mesh.vertices.len() as u32;
     mesh.colored_vertex(center, color);

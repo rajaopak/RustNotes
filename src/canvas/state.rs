@@ -1,6 +1,6 @@
 use super::highlighter_renderer::HighlighterLayerCache;
 use super::sampling::{RawPointerSample, RawScreenEvent};
-use super::types::{ActiveTool, EraserMode, LaserTrailPoint, ResizeCorner};
+use super::types::{ActiveTool, EraserMode, ResizeCorner};
 use crate::geometry::{
     SpatialGrid, combined_bounds, distance_to_object, hit_test_object, split_stroke_by_eraser,
 };
@@ -66,7 +66,6 @@ pub struct CanvasState {
     pub current_laser_stroke: Vec<Pos2>,
     pub laser_last_active: Instant,
     pub laser_is_drawing: bool,
-    pub laser_points: Vec<LaserTrailPoint>,
     pub laser_color: Color32,
     pub laser_color_mode: crate::model::LaserColorMode,
 
@@ -124,8 +123,6 @@ pub struct CanvasState {
     // Inline text editing
     pub editing_text_id: Option<String>,
     pub focus_text_edit: bool,
-    #[allow(dead_code)]
-    pub text_buffer: String,
 
     // Task 5: Text & Sticky Note formatting defaults
     pub text_font_size: f32,
@@ -207,7 +204,6 @@ impl Default for CanvasState {
             current_laser_stroke: Vec::new(),
             laser_last_active: Instant::now(),
             laser_is_drawing: false,
-            laser_points: Vec::new(),
             laser_color: crate::model::default_laser_color().to_color32(),
             laser_color_mode: crate::model::LaserColorMode::Solid,
             mesh_cache: HashMap::new(),
@@ -247,7 +243,6 @@ impl Default for CanvasState {
             highlighter_pressure_enabled: false,
             editing_text_id: None,
             focus_text_edit: false,
-            text_buffer: String::new(),
             text_font_size: 16.0,
             text_font_family: crate::model::FontFamilyPreset::SansSerif,
             text_bold: false,
@@ -736,7 +731,7 @@ impl CanvasState {
         // Lepaskan connector yang terikat pada bentuk yang akan dihapus (Asumsi A5 / Task 7.5)
         crate::geometry::detach_connectors_from_shapes(&mut page.objects, &ids_to_delete);
         for id in &ids_to_delete {
-            self.mesh_cache.retain(|(k, _), _| k != id);
+            self.invalidate_mesh_for_id(id);
         }
         page.objects
             .retain(|o| !ids_to_delete.contains(&o.id().to_string()));
@@ -907,7 +902,7 @@ impl CanvasState {
                         &mut page.objects,
                         std::slice::from_ref(&rem_id),
                     );
-                    self.mesh_cache.retain(|(k, _), _| k != &rem_id);
+                    self.invalidate_mesh_for_id(&rem_id);
                     self.selected_ids.retain(|id| id != &rem_id);
                     page.objects.remove(target_idx);
                     self.rebuild_spatial_grid(&page.id, &page.objects);
@@ -955,7 +950,7 @@ impl CanvasState {
                 for (idx, obj) in page.objects.drain(..).enumerate() {
                     if let Some(mod_entry) = modifications.remove(&idx) {
                         let old_id = obj.id().to_string();
-                        self.mesh_cache.retain(|(k, _), _| k != &old_id);
+                        self.invalidate_mesh_for_id(&old_id);
                         self.selected_ids.retain(|id| id != &old_id);
                         if let DrawObject::Shape { id, .. } = &obj {
                             deleted_shape_ids.push(id.clone());
@@ -1112,7 +1107,7 @@ impl CanvasState {
                 if self.selected_ids.contains(&obj.id().to_string()) && !obj.is_locked() {
                     crate::geometry::flip_object_horizontal(obj, center_x);
                     let id = obj.id().to_string();
-                    self.mesh_cache.retain(|(k, _), _| k != &id);
+                    self.invalidate_mesh_for_id(&id);
                 }
             }
             self.rebuild_spatial_grid(&page.id, &page.objects);
@@ -1132,7 +1127,7 @@ impl CanvasState {
                 if self.selected_ids.contains(&obj.id().to_string()) && !obj.is_locked() {
                     crate::geometry::flip_object_vertical(obj, center_y);
                     let id = obj.id().to_string();
-                    self.mesh_cache.retain(|(k, _), _| k != &id);
+                    self.invalidate_mesh_for_id(&id);
                 }
             }
             self.rebuild_spatial_grid(&page.id, &page.objects);

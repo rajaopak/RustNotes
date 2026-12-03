@@ -8,15 +8,12 @@ pub enum Icon {
     Clock,
     Folder,
     FolderPlus,
-    FolderOpen,
     Star,
-    StarFilled,
     BookmarkRibbon,
     BookmarkRibbonFilled,
     Trash,
     Search,
     Sliders,
-    SortArrows,
     Grid,
     List,
     CheckSquare,
@@ -50,7 +47,6 @@ pub enum Icon {
     Sidebar,
     PanelDock,
     Settings,
-    MoreHorizontal,
     Lock,
     Unlock,
     RotateCw,
@@ -114,20 +110,17 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 107] = [
+    pub const ALL: [Icon; 103] = [
         Icon::BrandNotebook,
         Icon::Clock,
         Icon::Folder,
         Icon::FolderPlus,
-        Icon::FolderOpen,
         Icon::Star,
-        Icon::StarFilled,
         Icon::BookmarkRibbon,
         Icon::BookmarkRibbonFilled,
         Icon::Trash,
         Icon::Search,
         Icon::Sliders,
-        Icon::SortArrows,
         Icon::Grid,
         Icon::List,
         Icon::CheckSquare,
@@ -161,7 +154,6 @@ impl Icon {
         Icon::Sidebar,
         Icon::PanelDock,
         Icon::Settings,
-        Icon::MoreHorizontal,
         Icon::Lock,
         Icon::Unlock,
         Icon::RotateCw,
@@ -270,7 +262,7 @@ pub fn paint_icon(painter: &egui::Painter, center: Pos2, size: f32, color: Color
             painter.line_segment([center, p(0.0, -3.2)], st);
             painter.line_segment([center, p(2.4, 1.4)], st);
         }
-        Icon::Folder | Icon::FolderOpen => {
+        Icon::Folder => {
             let pts = [
                 p(-6.0, -4.5),
                 p(-1.5, -4.5),
@@ -280,9 +272,6 @@ pub fn paint_icon(painter: &egui::Painter, center: Pos2, size: f32, color: Color
                 p(-6.0, 4.8),
             ];
             painter.add(egui::Shape::closed_line(pts.to_vec(), st));
-            if icon == Icon::FolderOpen {
-                painter.line_segment([p(-5.0, 0.2), p(5.0, 0.2)], st);
-            }
         }
         Icon::FolderPlus => {
             let pts = [
@@ -297,7 +286,7 @@ pub fn paint_icon(painter: &egui::Painter, center: Pos2, size: f32, color: Color
             painter.line_segment([p(-2.0, 1.2), p(2.0, 1.2)], st);
             painter.line_segment([p(0.0, -0.8), p(0.0, 3.2)], st);
         }
-        Icon::Star | Icon::StarFilled => {
+        Icon::Star => {
             let mut pts = Vec::with_capacity(10);
             for i in 0..10 {
                 let ang = -std::f32::consts::FRAC_PI_2 + (i as f32) * std::f32::consts::PI / 5.0;
@@ -305,13 +294,6 @@ pub fn paint_icon(painter: &egui::Painter, center: Pos2, size: f32, color: Color
                 pts.push(Pos2::new(
                     center.x + ang.cos() * rad,
                     center.y + ang.sin() * rad,
-                ));
-            }
-            if icon == Icon::StarFilled {
-                painter.add(egui::Shape::convex_polygon(
-                    pts.clone(),
-                    color,
-                    Stroke::NONE,
                 ));
             }
             painter.add(egui::Shape::closed_line(pts, st));
@@ -361,14 +343,6 @@ pub fn paint_icon(painter: &egui::Painter, center: Pos2, size: f32, color: Color
                 painter.line_segment([p(-5.8, y), p(5.8, y)], st);
                 painter.circle_filled(p(x, y), 1.8 * u, color);
             }
-        }
-        Icon::SortArrows => {
-            painter.line_segment([p(-2.5, -5.2), p(-2.5, 4.8)], st);
-            painter.line_segment([p(-4.8, -2.8), p(-2.5, -5.2)], st);
-            painter.line_segment([p(-0.2, -2.8), p(-2.5, -5.2)], st);
-            painter.line_segment([p(2.5, -4.8), p(2.5, 5.2)], st);
-            painter.line_segment([p(0.2, 2.8), p(2.5, 5.2)], st);
-            painter.line_segment([p(4.8, 2.8), p(2.5, 5.2)], st);
         }
         Icon::Grid => {
             for (x0, y0) in [(-5.5, -5.5), (1.0, -5.5), (-5.5, 1.0), (1.0, 1.0)] {
@@ -610,11 +584,6 @@ pub fn paint_icon(painter: &egui::Painter, center: Pos2, size: f32, color: Color
                     ],
                     st,
                 );
-            }
-        }
-        Icon::MoreHorizontal => {
-            for x in [-4.0, 0.0, 4.0] {
-                painter.circle_filled(p(x, 0.0), 1.1 * u, color);
             }
         }
         Icon::Lock | Icon::Unlock => {

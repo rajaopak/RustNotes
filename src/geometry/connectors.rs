@@ -655,44 +655,6 @@ pub fn hit_test_connector_details(
     None
 }
 
-/// Menghitung Axis-Aligned Bounding Box (AABB) dari persegi panjang yang berotasi.
-/// Mengembalikan `(min_pt, max_pt)`.
-pub fn rotated_rect_bounds(
-    center: Point2D,
-    width: f32,
-    height: f32,
-    rotation: f32,
-) -> (Point2D, Point2D) {
-    let hw = width.abs() * 0.5;
-    let hh = height.abs() * 0.5;
-
-    let corners = [
-        Point2D::new(-hw, -hh),
-        Point2D::new(hw, -hh),
-        Point2D::new(hw, hh),
-        Point2D::new(-hw, hh),
-    ];
-
-    let cos_a = rotation.cos();
-    let sin_a = rotation.sin();
-
-    let mut min_x = f32::MAX;
-    let mut min_y = f32::MAX;
-    let mut max_x = f32::MIN;
-    let mut max_y = f32::MIN;
-
-    for c in corners {
-        let rx = center.x + c.x * cos_a - c.y * sin_a;
-        let ry = center.y + c.x * sin_a + c.y * cos_a;
-        min_x = min_x.min(rx);
-        min_y = min_y.min(ry);
-        max_x = max_x.max(rx);
-        max_y = max_y.max(ry);
-    }
-
-    (Point2D::new(min_x, min_y), Point2D::new(max_x, max_y))
-}
-
 /// Hit-testing akurat pada bentuk berotasi:
 /// Mentransformasi titik uji `p` ke sistem koordinat lokal bentuk (invers rotasi),
 /// lalu menguji apakah titik tersebut berada di dalam batas bentuk.
@@ -979,30 +941,4 @@ pub fn connector_polyline(
     } else {
         None
     }
-}
-
-/// Hit-testing akurat pada seluruh segmen jalur connector (Task 7.1, 7.3).
-pub fn hit_test_connector_with_objects(
-    connector: &DrawObject,
-    p: Point2D,
-    tolerance: f32,
-    all_objects: &[DrawObject],
-) -> bool {
-    if let Some(poly) = connector_polyline(connector, all_objects) {
-        let tol = if let DrawObject::Connector { style, .. } = connector {
-            tolerance + style.stroke_width * 0.5
-        } else {
-            tolerance
-        };
-        for i in 0..poly.len() - 1 {
-            let a = eframe::egui::Pos2::new(poly[i].x, poly[i].y);
-            let b = eframe::egui::Pos2::new(poly[i + 1].x, poly[i + 1].y);
-            if crate::geometry::point_to_segment_dist(eframe::egui::Pos2::new(p.x, p.y), a, b)
-                <= tol
-            {
-                return true;
-            }
-        }
-    }
-    false
 }

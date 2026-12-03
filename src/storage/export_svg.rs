@@ -549,67 +549,28 @@ pub fn export_page_to_svg(page: &Page) -> String {
                     ));
 
                     // Arrow markers
-                    if style.end_marker == crate::model::MarkerKind::Arrow {
-                        let last = poly[poly.len() - 1];
-                        let prev = poly[poly.len() - 2];
-                        let dx = last.x - prev.x;
-                        let dy = last.y - prev.y;
-                        let len = (dx * dx + dy * dy).sqrt();
-                        if len > 0.001 {
-                            let dir_x = dx / len;
-                            let dir_y = dy / len;
-                            let perp_x = -dir_y;
-                            let perp_y = dir_x;
-                            let arrow_len = (style.stroke_width * 3.5).max(9.0);
-                            let arrow_half_w = arrow_len * 0.5;
-                            let base_x = last.x - dir_x * arrow_len;
-                            let base_y = last.y - dir_y * arrow_len;
-                            let p1 = format!("{:.1},{:.1}", last.x, last.y);
-                            let p2 = format!(
-                                "{:.1},{:.1}",
-                                base_x + perp_x * arrow_half_w,
-                                base_y + perp_y * arrow_half_w
+                    let mut write_arrow =
+                        |tip_pt: crate::model::Point2D, tail_pt: crate::model::Point2D| {
+                            let dir = crate::model::Point2D::new(
+                                tip_pt.x - tail_pt.x,
+                                tip_pt.y - tail_pt.y,
                             );
-                            let p3 = format!(
-                                "{:.1},{:.1}",
-                                base_x - perp_x * arrow_half_w,
-                                base_y - perp_y * arrow_half_w
-                            );
-                            out.push_str(&format!(
-                                "<polygon points=\"{p1} {p2} {p3}\" fill=\"{stroke_str}\"/>\n"
+                            if dir.x * dir.x + dir.y * dir.y > 1e-6 {
+                                let arrow_len = (style.stroke_width * 3.5).max(9.0);
+                                let [t, l, r] = crate::geometry::arrowhead_geometry(
+                                    tip_pt, dir, arrow_len, arrow_len,
+                                );
+                                out.push_str(&format!(
+                                "<polygon points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"{stroke_str}\"/>\n",
+                                t.x, t.y, l.x, l.y, r.x, r.y
                             ));
-                        }
+                            }
+                        };
+                    if style.end_marker == crate::model::MarkerKind::Arrow {
+                        write_arrow(poly[poly.len() - 1], poly[poly.len() - 2]);
                     }
                     if style.start_marker == crate::model::MarkerKind::Arrow {
-                        let first = poly[0];
-                        let next = poly[1];
-                        let dx = first.x - next.x;
-                        let dy = first.y - next.y;
-                        let len = (dx * dx + dy * dy).sqrt();
-                        if len > 0.001 {
-                            let dir_x = dx / len;
-                            let dir_y = dy / len;
-                            let perp_x = -dir_y;
-                            let perp_y = dir_x;
-                            let arrow_len = (style.stroke_width * 3.5).max(9.0);
-                            let arrow_half_w = arrow_len * 0.5;
-                            let base_x = first.x - dir_x * arrow_len;
-                            let base_y = first.y - dir_y * arrow_len;
-                            let p1 = format!("{:.1},{:.1}", first.x, first.y);
-                            let p2 = format!(
-                                "{:.1},{:.1}",
-                                base_x + perp_x * arrow_half_w,
-                                base_y + perp_y * arrow_half_w
-                            );
-                            let p3 = format!(
-                                "{:.1},{:.1}",
-                                base_x - perp_x * arrow_half_w,
-                                base_y - perp_y * arrow_half_w
-                            );
-                            out.push_str(&format!(
-                                "<polygon points=\"{p1} {p2} {p3}\" fill=\"{stroke_str}\"/>\n"
-                            ));
-                        }
+                        write_arrow(poly[0], poly[1]);
                     }
                 }
             }

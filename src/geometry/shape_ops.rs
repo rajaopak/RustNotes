@@ -606,21 +606,6 @@ pub enum TransformHandleKind {
     Rotation,
 }
 
-impl TransformHandleKind {
-    /// Cek apakah handle merupakan handle sudut (skala proporsional).
-    pub fn is_corner(self) -> bool {
-        matches!(
-            self,
-            Self::NorthWest | Self::NorthEast | Self::SouthEast | Self::SouthWest
-        )
-    }
-
-    /// Cek apakah handle merupakan handle tepi sisi (resize satu sumbu).
-    pub fn is_edge(self) -> bool {
-        matches!(self, Self::North | Self::East | Self::South | Self::West)
-    }
-}
-
 /// Struktur data posisi handle transformasi di ruang koordinat halaman.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransformHandle {

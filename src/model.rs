@@ -249,14 +249,6 @@ impl FontFamilyPreset {
         }
     }
 
-    pub fn to_egui_font_family(&self) -> egui::FontFamily {
-        match self {
-            Self::SansSerif => egui::FontFamily::Proportional,
-            Self::Serif => egui::FontFamily::Name(FONT_FAMILY_SERIF.into()),
-            Self::Monospace => egui::FontFamily::Monospace,
-        }
-    }
-
     /// Mengembalikan `(FontFamily, needs_faux_bold)` dengan fallback aman apabila font kustom
     /// belum terdaftar pada konteks egui (misalnya di lingkungan pengujian headless).
     pub fn resolve_egui_font_family(
@@ -684,22 +676,6 @@ impl LassoSelectionMode {
             (Self::Containment, AppLanguage::English) => "Full Enclosure (Containment)",
             (Self::Intersection, AppLanguage::Indonesian) => "Sentuhan / Irisan (Intersection)",
             (Self::Intersection, AppLanguage::English) => "Touch / Intersect (Intersection)",
-        }
-    }
-
-    pub fn short_label(&self) -> &'static str {
-        match self {
-            Self::Containment => "⧉ Lingkup",
-            Self::Intersection => "⨅ Irisan",
-        }
-    }
-
-    pub fn short_label_tr(&self, lang: AppLanguage) -> &'static str {
-        match (self, lang) {
-            (Self::Containment, AppLanguage::Indonesian) => "⧉ Lingkup",
-            (Self::Containment, AppLanguage::English) => "⧉ Enclose",
-            (Self::Intersection, AppLanguage::Indonesian) => "⨅ Irisan",
-            (Self::Intersection, AppLanguage::English) => "⨅ Intersect",
         }
     }
 }
@@ -1330,7 +1306,6 @@ pub struct Folder {
     pub created_at: i64,
 }
 
-#[allow(dead_code)]
 impl Folder {
     pub fn new(name: &str, parent_id: Option<String>) -> Self {
         Self {
@@ -1388,12 +1363,6 @@ impl ConnectorRelationIndex {
             .get(shape_id)
             .map(|v| v.as_slice())
             .unwrap_or(&[])
-    }
-
-    pub fn remove_connector(&mut self, connector_id: &str) {
-        for list in self.shape_to_connectors.values_mut() {
-            list.retain(|id| id != connector_id);
-        }
     }
 }
 
