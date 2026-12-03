@@ -137,17 +137,21 @@ pub fn load_notebook_from_dir(dir: &Path, notebook_id: &str) -> Result<Notebook,
         if !p.exists() {
             return ReadOutcome::IoError("File does not exist".to_string());
         }
-        match fs::read_to_string(p) {
-            Ok(content) => match serde_json::from_str::<Notebook>(&content) {
-                Ok(nb) => {
-                    if nb.schema_version > CURRENT_NOTEBOOK_SCHEMA_VERSION {
-                        ReadOutcome::NewerVersion(nb.schema_version)
-                    } else {
-                        ReadOutcome::Success(nb)
+        match std::fs::File::open(p) {
+            Ok(file) => {
+                let reader = std::io::BufReader::new(file);
+                match serde_json::from_reader::<_, Notebook>(reader) {
+                    Ok(nb) => {
+                        if nb.schema_version > CURRENT_NOTEBOOK_SCHEMA_VERSION {
+                            ReadOutcome::NewerVersion(nb.schema_version)
+                        } else {
+                            ReadOutcome::Success(nb)
+                        }
                     }
+                    Err(e) if e.is_io() => ReadOutcome::IoError(format!("I/O read error: {e}")),
+                    Err(e) => ReadOutcome::Corrupt(format!("JSON error: {e}")),
                 }
-                Err(e) => ReadOutcome::Corrupt(format!("JSON error: {e}")),
-            },
+            }
             Err(e) => ReadOutcome::IoError(format!("I/O read error: {e}")),
         }
     };

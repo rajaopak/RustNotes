@@ -115,6 +115,7 @@ impl RustNotesApp {
                 handle: handle.clone(),
                 bytes,
                 last_used: self.cover_thumb_tick,
+                max_side: COVER_THUMB_MAX_SIDE,
             },
         );
         self.cover_thumb_bytes += bytes;

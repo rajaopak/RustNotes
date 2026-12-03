@@ -218,6 +218,8 @@ impl RustNotesApp {
                 self.last_canvas_viewport_rect = canvas_top_rect;
                 ui.painter()
                     .rect_filled(ui.max_rect(), 0.0, palette.bg_canvas_desk);
+                self.canvas_state.active_notebook_id = Some(notebook_id.to_string());
+                self.canvas_state.begin_canvas_texture_frame(ui.ctx(), 2);
 
                 match self.view_mode {
                     ViewMode::SinglePage => {

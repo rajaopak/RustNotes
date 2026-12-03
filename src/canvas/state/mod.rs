@@ -1,7 +1,10 @@
 mod cache;
 mod eraser;
 mod selection_ops;
+pub mod texture_loader;
 mod undo;
+
+pub use texture_loader::target_canvas_texture_side;
 
 use super::highlighter_renderer::HighlighterLayerCache;
 use super::sampling::{RawPointerSample, RawScreenEvent};
@@ -17,6 +20,7 @@ pub struct TextureCacheEntry {
     pub handle: TextureHandle,
     pub bytes: usize,
     pub last_used: u64,
+    pub max_side: u32,
 }
 
 pub struct CanvasState {
@@ -87,6 +91,9 @@ pub struct CanvasState {
     pub sidebar_thumb_tick: u64,
     pub failed_texture_loads: HashSet<(String, String)>,
     pub active_notebook_id: Option<String>,
+    pub(crate) visible_texture_keys: HashSet<(String, String)>,
+    pub(crate) pending_texture_loads: HashMap<(String, String), u32>,
+    pub(crate) async_texture_loader: Option<texture_loader::AsyncTextureLoader>,
 
     // Fase 4: Object clipboard
     pub object_clipboard: Vec<DrawObject>,
@@ -221,6 +228,9 @@ impl Default for CanvasState {
             sidebar_thumb_tick: 0,
             failed_texture_loads: HashSet::new(),
             active_notebook_id: None,
+            visible_texture_keys: HashSet::new(),
+            pending_texture_loads: HashMap::new(),
+            async_texture_loader: None,
             object_clipboard: Vec::new(),
             app_clipboard_timestamp: None,
             request_paste_image: None,

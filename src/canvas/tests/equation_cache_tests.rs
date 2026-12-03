@@ -463,3 +463,82 @@ fn test_draw_paper_pattern_batches_into_single_mesh_with_lod() {
         }
     }
 }
+
+#[test]
+fn test_target_canvas_texture_side_scales_with_zoom() {
+    use crate::canvas::state::target_canvas_texture_side;
+    assert_eq!(target_canvas_texture_side(842.0, 0.40, 1.0), 512);
+    assert_eq!(target_canvas_texture_side(842.0, 1.0, 1.0), 1024);
+    assert_eq!(target_canvas_texture_side(842.0, 2.0, 1.0), 1600);
+}
+
+#[test]
+fn test_low_lod_textures_fit_without_thrashing_and_prefer_non_visible_eviction() {
+    let ctx = egui::Context::default();
+    let mut state = CanvasState::default();
+    let low_lod_img = egui::ColorImage::new([362, 512], Color32::WHITE);
+    for i in 0..8 {
+        let h = ctx.load_texture(format!("low_{i}"), low_lod_img.clone(), Default::default());
+        state.insert_texture_entry_with_lod("nb", &format!("page_{i}"), h, 512);
+    }
+    assert_eq!(state.texture_cache.len(), 8);
+    assert!(state.texture_cache_bytes <= CanvasState::MAX_TEXTURE_CACHE_BYTES);
+
+    // Mark vis_0 and vis_1 visible while nonvis is offscreen; exceed budget with 1600x1600 textures.
+    let mut state2 = CanvasState::default();
+    let big_img = egui::ColorImage::new([1600, 1600], Color32::WHITE);
+    let med_img = egui::ColorImage::new([512, 512], Color32::WHITE);
+    let h_vis0 = ctx.load_texture("vis_0", med_img.clone(), Default::default());
+    let h_nonvis = ctx.load_texture("nonvis", med_img, Default::default());
+    let h_big = ctx.load_texture("big_0", big_img, Default::default());
+
+    state2.visible_texture_keys.clear();
+    state2.insert_texture_entry_with_lod("nb", "vis_0", h_vis0, 512);
+    state2.insert_texture_entry_with_lod("nb", "nonvis", h_nonvis, 512);
+    // Keep only vis_0 marked visible when inserting large entries (~10.24 MB each).
+    state2
+        .visible_texture_keys
+        .insert(("nb".to_string(), "vis_0".to_string()));
+    state2
+        .visible_texture_keys
+        .insert(("nb".to_string(), "big_0".to_string()));
+    state2.insert_texture_entry_with_lod("nb", "big_0", h_big.clone(), 1600);
+    // Add one more texture exceeding the 16 MB cap by < 1 MB so evicting `nonvis` alone suffices
+    let med2 = egui::ColorImage::new([1100, 1100], Color32::WHITE);
+    let h_med2 = ctx.load_texture("big_1", med2, Default::default());
+    state2.insert_texture_entry_with_lod("nb", "big_1", h_med2, 1600);
+
+    assert!(state2.texture_cache_bytes <= CanvasState::MAX_TEXTURE_CACHE_BYTES);
+    assert!(
+        state2.get_texture_for_notebook("nb", "vis_0").is_some(),
+        "Visible texture should be retained while non-visible textures are evicted first"
+    );
+    assert!(
+        state2.get_texture_for_notebook("nb", "nonvis").is_none(),
+        "Non-visible texture should have been evicted first"
+    );
+}
+
+#[test]
+fn test_selection_data_empty_fast_path() {
+    let mut page = Page::new(PageTemplate::Blank);
+    page.objects.push(DrawObject::Stroke {
+        id: "s1".to_string(),
+        points: vec![
+            StrokePoint::new(10.0, 10.0, 1.0),
+            StrokePoint::new(50.0, 40.0, 1.0),
+        ],
+        color: ColorData::from(Color32::BLACK),
+        width: 2.0,
+        is_highlighter: false,
+        style: StrokeStyle::Solid,
+    });
+    let state = CanvasState::default();
+    let sel = SelectionData::compute(&page, &state);
+    assert!(sel.rect.is_none());
+    assert!(sel.frame.is_none());
+    assert!(!sel.is_single_selected);
+    assert!(!sel.has_shapes_selected);
+    assert!(!sel.any_locked);
+    assert!(!sel.all_locked);
+}

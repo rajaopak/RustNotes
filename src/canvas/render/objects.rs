@@ -30,7 +30,13 @@ pub(super) fn render_page_background_and_objects(
         }
         crate::model::PageBackground::Image { asset_id }
         | crate::model::PageBackground::Pdf { asset_id, .. } => {
-            if let Some(tex) = state.get_texture(asset_id) {
+            let tex_opt = state.get_texture(asset_id).or_else(|| {
+                state
+                    .active_notebook_id
+                    .as_deref()
+                    .and_then(|nb_id| state.get_sidebar_thumb(nb_id, asset_id))
+            });
+            if let Some(tex) = tex_opt {
                 draw_rotated_background_image(painter, tex.id(), rect, page.rotation);
             }
         }

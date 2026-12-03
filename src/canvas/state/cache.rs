@@ -10,6 +10,21 @@ impl CanvasState {
         asset_id: &str,
         handle: TextureHandle,
     ) {
+        self.insert_texture_entry_with_lod(
+            notebook_id,
+            asset_id,
+            handle,
+            Self::MAX_CANVAS_TEXTURE_SIDE,
+        );
+    }
+
+    pub fn insert_texture_entry_with_lod(
+        &mut self,
+        notebook_id: &str,
+        asset_id: &str,
+        handle: TextureHandle,
+        max_side: u32,
+    ) {
         let [w, h] = handle.size();
         let bytes = w.saturating_mul(h).saturating_mul(4);
         let key = (notebook_id.to_string(), asset_id.to_string());
@@ -20,13 +35,20 @@ impl CanvasState {
             && (self.texture_cache.len() >= Self::MAX_TEXTURE_CACHE_ENTRIES
                 || self.texture_cache_bytes.saturating_add(bytes) > Self::MAX_TEXTURE_CACHE_BYTES)
         {
-            if let Some(oldest_key) = self
+            let oldest_non_visible = self
                 .texture_cache
                 .iter()
+                .filter(|(k, _)| !self.visible_texture_keys.contains(*k))
                 .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(k, _)| k.clone())
-            {
-                if let Some(removed) = self.texture_cache.remove(&oldest_key) {
+                .map(|(k, _)| k.clone());
+            let oldest_key = oldest_non_visible.or_else(|| {
+                self.texture_cache
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.last_used)
+                    .map(|(k, _)| k.clone())
+            });
+            if let Some(evict_key) = oldest_key {
+                if let Some(removed) = self.texture_cache.remove(&evict_key) {
                     self.texture_cache_bytes =
                         self.texture_cache_bytes.saturating_sub(removed.bytes);
                 }
@@ -41,6 +63,7 @@ impl CanvasState {
                 handle,
                 bytes,
                 last_used: self.texture_cache_tick,
+                max_side,
             },
         );
         self.texture_cache_bytes = self.texture_cache_bytes.saturating_add(bytes);
@@ -78,9 +101,26 @@ impl CanvasState {
 
         self.failed_texture_loads
             .retain(|(nid, _)| nid != notebook_id);
+        self.visible_texture_keys
+            .retain(|(nid, _)| nid != notebook_id);
+        if self
+            .pending_texture_loads
+            .keys()
+            .any(|(nid, _)| nid == notebook_id)
+        {
+            if let Some(loader) = &self.async_texture_loader {
+                loader.cancel_all();
+            }
+            self.pending_texture_loads.clear();
+        }
     }
 
     pub fn release_editor_caches(&mut self) {
+        if let Some(loader) = &self.async_texture_loader {
+            loader.cancel_all();
+        }
+        self.pending_texture_loads.clear();
+        self.visible_texture_keys.clear();
         self.mesh_cache.clear();
         self.mesh_cache.shrink_to_fit();
         self.mesh_cache_bytes = 0;
@@ -94,6 +134,104 @@ impl CanvasState {
         self.failed_texture_loads.clear();
         self.spatial_grid = SpatialGrid::new(100.0);
         self.spatial_grid_page_id = None;
+    }
+
+    /// Menyiapkan frame rendering kanvas: mereset penanda visibilitas dan mengunggah
+    /// paling banyak `max_uploads` tekstur hasil dekode asinkron ke GPU per frame.
+    pub fn begin_canvas_texture_frame(&mut self, ctx: &egui::Context, max_uploads: usize) {
+        self.visible_texture_keys.clear();
+        let mut drained = Vec::new();
+        let mut hit_cap = false;
+        if let Some(loader) = &self.async_texture_loader {
+            let active_gen = loader.generation();
+            let mut uploads = 0usize;
+            while uploads < max_uploads {
+                let Some(res) = loader.try_recv() else {
+                    break;
+                };
+                if res.generation != active_gen {
+                    continue;
+                }
+                uploads += 1;
+                drained.push(res);
+            }
+            if uploads >= max_uploads && !self.pending_texture_loads.is_empty() {
+                hit_cap = true;
+            }
+        }
+        for res in drained {
+            match res.image {
+                Some(color_image) => {
+                    if self
+                        .pending_texture_loads
+                        .get(&res.key)
+                        .is_some_and(|&req| req <= res.max_side)
+                    {
+                        self.pending_texture_loads.remove(&res.key);
+                    }
+                    let already_sharper = self
+                        .texture_cache
+                        .get(&res.key)
+                        .is_some_and(|entry| entry.max_side > res.max_side);
+                    if !already_sharper {
+                        let handle = ctx.load_texture(
+                            format!("{}:{}", res.key.0, res.key.1),
+                            color_image,
+                            Default::default(),
+                        );
+                        self.insert_texture_entry_with_lod(
+                            &res.key.0,
+                            &res.key.1,
+                            handle,
+                            res.max_side,
+                        );
+                    }
+                }
+                None => {
+                    self.pending_texture_loads.remove(&res.key);
+                    self.record_failed_texture_load(res.key);
+                }
+            }
+        }
+        if hit_cap {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Meminta tekstur latar/gambar untuk halaman aktif secara non-blocking dengan resolusi LOD `target_side`.
+    pub fn request_canvas_texture_async(
+        &mut self,
+        ctx: &egui::Context,
+        asset_id: &str,
+        target_side: u32,
+    ) {
+        let Some(nb_id) = self.active_notebook_id.clone() else {
+            return;
+        };
+        let key = (nb_id, asset_id.to_string());
+        self.visible_texture_keys.insert(key.clone());
+        if self.failed_texture_loads.contains(&key) {
+            return;
+        }
+        if let Some(entry) = self.texture_cache.get_mut(&key) {
+            self.texture_cache_tick = self.texture_cache_tick.wrapping_add(1);
+            entry.last_used = self.texture_cache_tick;
+            if entry.max_side >= target_side {
+                return;
+            }
+        }
+        if self
+            .pending_texture_loads
+            .get(&key)
+            .is_some_and(|&pending_side| pending_side >= target_side)
+        {
+            return;
+        }
+        self.pending_texture_loads.insert(key.clone(), target_side);
+        let loader = self
+            .async_texture_loader
+            .get_or_insert_with(super::texture_loader::AsyncTextureLoader::new);
+        loader.enqueue(ctx.clone(), key, target_side);
     }
 
     pub fn get_or_load_texture(
@@ -204,6 +342,7 @@ impl CanvasState {
                 handle,
                 bytes,
                 last_used: self.sidebar_thumb_tick,
+                max_side: Self::MAX_SIDEBAR_THUMB_SIDE,
             },
         );
         self.sidebar_thumb_bytes = self.sidebar_thumb_bytes.saturating_add(bytes);

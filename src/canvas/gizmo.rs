@@ -32,11 +32,30 @@ pub struct SelectionData {
 }
 
 impl SelectionData {
+    pub fn empty() -> Self {
+        Self {
+            frame: None,
+            rect: None,
+            single_line: None,
+            single_connector: None,
+            single_shape_quick_dots: None,
+            single_text_id: None,
+            single_sticky_id: None,
+            is_single_selected: false,
+            has_shapes_selected: false,
+            any_locked: false,
+            all_locked: false,
+        }
+    }
+
     pub fn compute(page: &Page, state: &CanvasState) -> Self {
+        if state.selected_ids.is_empty() {
+            return Self::empty();
+        }
         let selected: Vec<&DrawObject> = page
             .objects
             .iter()
-            .filter(|o| state.selected_ids.contains(&o.id().to_string()))
+            .filter(|o| state.selected_ids.iter().any(|s| s == o.id()))
             .collect();
         let rect = combined_bounds(&selected);
         let frame = crate::geometry::SelectionFrame::from_objects(&selected, 20.0 / state.zoom);

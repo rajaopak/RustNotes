@@ -83,7 +83,8 @@ pub fn render_page_canvas(ui: &mut Ui, page: &mut Page, state: &mut CanvasState)
         screen_to_page,
     );
 
-    // Pre-cache textures only for background and visible image objects
+    // Pre-cache textures asynchronously with zoom-aware LOD for visible page background and images
+    let ppp = ui.ctx().pixels_per_point().max(1.0);
     let visible_screen_rect_for_tex = rect.intersect(screen_clip_rect);
     if visible_screen_rect_for_tex.is_positive() {
         let visible_page_rect_for_tex = Rect::from_min_max(
@@ -94,19 +95,30 @@ pub fn render_page_canvas(ui: &mut Ui, page: &mut Page, state: &mut CanvasState)
         | crate::model::PageBackground::Pdf { asset_id, .. } =
             page.effective_background().as_ref()
         {
-            state.get_or_load_texture(ui.ctx(), asset_id);
+            let bg_target_side = crate::canvas::state::target_canvas_texture_side(
+                page.width.max(page.height),
+                zoom,
+                ppp,
+            );
+            state.request_canvas_texture_async(ui.ctx(), asset_id, bg_target_side);
         }
         for obj in &page.objects {
-            if let DrawObject::Image { asset_id, .. } = obj
+            if let DrawObject::Image {
+                asset_id,
+                width,
+                height,
+                ..
+            } = obj
                 && object_bounds(obj).intersects(visible_page_rect_for_tex.expand(32.0))
             {
-                state.get_or_load_texture(ui.ctx(), asset_id);
+                let img_target_side =
+                    crate::canvas::state::target_canvas_texture_side(width.max(*height), zoom, ppp);
+                state.request_canvas_texture_async(ui.ctx(), asset_id, img_target_side);
             }
         }
     }
 
     // 2 & 3. Draw Paper Background, Patterns, Reserve Highlighter Underlay Slot, and Draw Updated Content Layer
-    let ppp = ui.ctx().pixels_per_point().max(1.0);
     let hl_shape_idx = render_page_background_and_objects(
         &painter,
         rect,
@@ -161,7 +173,11 @@ pub fn render_page_canvas(ui: &mut Ui, page: &mut Page, state: &mut CanvasState)
     render_active_draft_and_lasso(ui, &painter, page, state, now, page_to_screen);
 
     // 6. Render Selection Bounding Box, Handles & Floating Toolbars (recomputed after drag mutations)
-    let updated_sel = SelectionData::compute(page, state);
+    let updated_sel = if state.selected_ids.is_empty() {
+        SelectionData::empty()
+    } else {
+        SelectionData::compute(page, state)
+    };
     render_selection_gizmo(
         &painter,
         ui,
