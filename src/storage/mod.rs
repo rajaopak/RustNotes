@@ -1,7 +1,5 @@
 pub mod archive;
-pub mod export_pdf;
-pub mod export_png;
-pub mod export_svg;
+pub mod export;
 pub mod io;
 pub mod library_store;
 pub mod notebook_store;
@@ -11,9 +9,8 @@ pub mod templates;
 mod tests;
 
 pub use archive::*;
-pub use export_pdf::*;
-pub use export_png::*;
-pub use export_svg::*;
+pub use export::*;
+pub use export::{pdf as export_pdf, png as export_png, svg as export_svg};
 pub use io::*;
 pub use library_store::*;
 pub use notebook_store::*;

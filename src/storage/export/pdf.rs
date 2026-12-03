@@ -1,6 +1,7 @@
-use super::export_png::{EXPORT_RENDER_SCALE, render_page_to_rgba_image_with_fonts};
-use super::notebook_store::save_asset_to_notebook;
+use super::super::notebook_store::save_asset_to_notebook;
+use super::png::{EXPORT_RENDER_SCALE, render_page_to_rgba_image_with_fonts};
 use crate::model::{Notebook, Page, PageBackground, PageTemplate};
+use crate::storage::{app_storage_dir, is_portable_mode};
 use pdfium_render::prelude::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -200,7 +201,7 @@ pub fn get_pdfium() -> Result<Pdfium, String> {
 /// 1. Direktori penyimpanan (`app_storage_dir()`) dapat dibuat dan ditulisi.
 /// 2. Pustaka dinamis `pdfium.dll` ditemukan, berarsitektur cocok, dan berhasil diinisialisasi.
 pub fn validate_runtime_environment() -> Result<String, String> {
-    let storage_dir = super::app_storage_dir();
+    let storage_dir = app_storage_dir();
     std::fs::create_dir_all(&storage_dir).map_err(|e| {
         format!(
             "Gagal membuat direktori penyimpanan '{}': {e}",
@@ -222,7 +223,7 @@ pub fn validate_runtime_environment() -> Result<String, String> {
         .create_new_pdf()
         .map_err(|e| format!("PDFium DLL dimuat, tetapi gagal diinisialisasi: {e}"))?;
 
-    let mode = if super::is_portable_mode() {
+    let mode = if is_portable_mode() {
         "Portable"
     } else {
         "Installed"

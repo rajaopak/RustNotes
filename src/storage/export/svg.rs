@@ -1,4 +1,5 @@
 use crate::model::Page;
+use crate::storage::{io, notebook_store};
 use std::path::Path;
 
 fn escape_xml(s: &str) -> String {
@@ -33,8 +34,8 @@ fn base64_encode(data: &[u8]) -> String {
 }
 
 fn load_asset_data_uri(asset_id: &str) -> Option<(&'static str, String)> {
-    let safe_asset_id = super::notebook_store::sanitize_path_component(asset_id).ok()?;
-    let base_dir = super::io::app_storage_dir();
+    let safe_asset_id = notebook_store::sanitize_path_component(asset_id).ok()?;
+    let base_dir = io::app_storage_dir();
     let entries = std::fs::read_dir(base_dir.join("notebooks")).ok()?;
     for entry in entries.flatten() {
         let potential_asset = entry.path().join("assets").join(safe_asset_id);
