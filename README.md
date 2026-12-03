@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/GUI-eframe%20%2F%20egui%200.31-blue" alt="egui 0.31">
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D6?logo=windows" alt="Windows 64-bit">
   <img src="https://img.shields.io/badge/Runtime-Zero%20Web%20Runtime-success" alt="Zero Web Runtime">
-  <img src="https://img.shields.io/badge/Tests-312%20Passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-355%20Passing-brightgreen" alt="Tests">
 </p>
 
 ---
@@ -26,8 +26,8 @@ Sebagian besar aplikasi catatan modern dibangun menggunakan tumpukan teknologi b
 
 | Metrik | Aplikasi Catatan Berbasis Web/Electron | **RustNotes (Pure Rust)** |
 |---|:---:|:---:|
-| **Ukuran Distribusi** | 150 MB – 300 MB+ | **~9.5 MB** (`rustnotes.exe`) + **~7.5 MB** (`pdfium.dll` x64 untuk PDF) |
-| **Konsumsi Memori RAM** | 450 MB – 1.2 GB | **~75 MB – 95 MB** |
+| **Ukuran Distribusi** | 150 MB – 300 MB+ | **~10.2 MB** (`rustnotes.exe`) + **~7.5 MB** (`pdfium.dll` x64 untuk PDF) |
+| **Konsumsi Memori RAM** | 450 MB – 1.2 GB | **~42.6 MB Private RAM** *(~86.1 MB Working Set inkl. driver GPU Windows; target aktif < 70 MB)* |
 | **Waktu Startup** | 2 – 5 detik | **< 0.1 detik (Instan)** |
 | **Mesin Render** | Web DOM / HTML Canvas / SVG | **Native GPU Immediate Mode Painter (60–144+ FPS)** |
 | **Ketergantungan Runtime** | Node.js, V8 Engine, Chromium, WebView | **Nol Web Runtime** *(hanya `pdfium.dll` BSD-3-Clause di samping `.exe`)* |
@@ -118,7 +118,7 @@ Seluruh **27 pintasan** dapat dikustomisasi secara bebas melalui dialog pintasan
 git clone https://github.com/rajaopak/RustNotes.git
 cd rustnotes-app
 
-# 1. Verifikasi format, linter, dan seluruh unit/integration tests (312 tests)
+# 1. Verifikasi format, linter, dan seluruh unit/integration tests (355 tests)
 cargo fmt --check
 cargo clippy -- -D warnings
 cargo test
@@ -141,14 +141,16 @@ Lihat [docs/RELEASE.md](docs/RELEASE.md) untuk rincian lengkap aturan rilis, PDF
 
 ---
 
-## 🏗️ Struktur Arsitektur Kode
+## 🏗️ Struktur Arsitektur Kode (Feature-Based Modular Monolith / DDD)
+
+Basis kode RustNotes menggunakan pendekatan **Feature-Based Architecture / Modular Monolith** dengan batas tegas antara Domain (`model`, `geometry`), Canvas Engine (`canvas`), Storage/Infrastructure (`storage`), dan Application Shell (`app/{ui, ops, features}`) — terdiri dari **191 berkas `.rs`** yang terfokus dan bebas *dead code*:
 
 ```text
 rustnotes-app/
 ├── Cargo.toml                      # Konfigurasi dependensi dan profil rilis (LTO)
 ├── build.rs                        # Validasi PE x64 & penyalinan otomatis pdfium.dll
 ├── pdfium.dll                      # Pustaka rendering & impor/ekspor PDF (x86_64, BSD-3-Clause)
-├── lib/pdfium.dll.lib              # Import library (hanya untuk link build, tidak dibundel)
+├── lib/pdfium.dll.lib              # Import library untuk link build (tidak dibundel)
 ├── package_portable.ps1            # Skrip pemaketan RustNotes-Portable.zip
 ├── installer/rustnotes.iss         # Skrip Inno Setup 6 (upgrade/same-version/downgrade guard)
 ├── scripts/verify_installer.ps1    # Uji otomatis installer (lifecycle, PDFium, & proteksi notes)
@@ -158,66 +160,43 @@ rustnotes-app/
 └── src/
     ├── main.rs                     # Entry point, --verify-runtime, file association, fonts
     ├── lib.rs                      # Root crate library
-    ├── model.rs                    # Model domain: Library, Notebook, Page, DrawObject, AppSettings
     ├── crash_handler.rs            # Panic hook otomatis menulis log ke folder data aktif\logs\
-    ├── app/                        # Antarmuka Pengguna & Orkestrasi Aplikasi
-    │   ├── mod.rs                  # Ekspor & lifecycle frame eframe::App
-    │   ├── types.rs                # Enum UI, tab, modal, konteks menu, clipboard queue
-    │   ├── state.rs                # State utama RustNotesApp & sinkronisasi penyimpanan
-    │   ├── theme.rs                # Tema visual Goodnotes (Dark / Light / System)
-    │   ├── cover.rs                # Generator sampul buku dinamis
-    │   ├── shortcuts.rs            # Manajemen 27 pintasan keyboard yang dapat dikustomisasi
-    │   ├── document_ops.rs         # Operasi duplikasi, pindah, hapus, impor/ekspor halaman
-    │   ├── editor_navbar.rs        # Bilah alat atas, kontrol halaman, dan popup pengaturan tool
-    │   ├── floating_tool_bar.rs    # Floating Quick Tool Bar 4 sisi (Top/Bottom/Left/Right)
-    │   ├── editor_sidebar.rs       # Panel thumbnail halaman dengan drag-drop & aksi massal
-    │   ├── editor_view.rs          # Viewport editor kanvas, kapsul Undo/Zoom, & isolasi overlay
-    │   ├── library_view.rs         # Galeri rak buku, folder bersarang, Favorites, Trash, pencarian
-    │   └── modals/                 # Dialog modular (document_modals, page_modals, settings_modal, mod)
-    ├── canvas/                     # Mesin Render Kanvas, Input, & Interaksi
-    │   ├── mod.rs                  # Re-export modul canvas
-    │   ├── types.rs                # Enum 12 ActiveTool, EraserMode, ResizeCorner, LaserTrailPoint
-    │   ├── state.rs                # Undo/Redo stack terisolasi per halaman & cache tekstur/mesh
-    │   ├── interaction.rs          # State machine pointer, seleksi lasso, drag/resize terisolasi
-    │   ├── sampling.rs             # Pengambilan sampel goresan & filtering stylus
-    │   ├── render.rs               # Render kanvas utama & koordinasi layer
-    │   ├── primitives.rs           # Render 10 template kertas, teks, gambar, & bayangan
-    │   ├── highlighter_renderer.rs # Renderer stabilo overlap-free
-    │   ├── gizmo.rs                # Handle transformasi, rotasi pivot, & smart alignment guides
-    │   ├── widgets.rs              # Editor teks inline, quick toolbar objek, & modal LaTeX
-    │   ├── laser.rs                # Laser pointer neon 4 lapis dengan peluruhan waktu
-    │   ├── zoom_window.rs          # Jendela zoom tulis dengan auto-advance
-    │   └── tests.rs                # 79 unit test kanvas
-    ├── geometry/                   # Kalkulasi Matematika 2D & Mesin LaTeX (Zero UI State Mutation)
-    │   ├── mod.rs                  # Re-export modul geometry
-    │   ├── primitives.rs           # Bounding box, ray casting, jarak segmen
-    │   ├── curves.rs               # Utilitas kurva & interpolasi
-    │   ├── tessellation.rs         # Tesselasi pita segitiga goresan & stabilo
-    │   ├── highlighter.rs          # Geometri pita stabilo flat-chisel
-    │   ├── shapes.rs               # Pengenalan bentuk otomatis (Smart Shape Recognition)
-    │   ├── shape_ops.rs            # Pembuatan & geometri 9 jenis bentuk + label
-    │   ├── connectors.rs           # Routing konektor, snap site, & quick diagramming
-    │   ├── snapping.rs             # Grid snapping & smart alignment guides
-    │   ├── eraser.rs               # Pemotongan goresan parsial (Stroke Splitter)
-    │   ├── hit_test.rs             # Hit-testing & pengujian objek dalam lasso
-    │   ├── transform.rs            # Translasi, scale, rotasi objek, & rotasi halaman penuh
-    │   ├── spatial_grid.rs         # Akselerasi spasial grid untuk hit-test cepat
-    │   ├── palm_rejection.rs       # Filter penolakan sentuhan telapak tangan
-    │   ├── ocr.rs                  # Ekstraksi fitur tulisan tangan offline
-    │   ├── math/                   # Mesin LaTeX native (mod, expr, table, tikz/PGFPlots 2D & 3D)
-    │   └── tests.rs                # 132 unit test geometri & LaTeX
-    └── storage/                    # Subsistem Penyimpanan & Proteksi Integritas Data
-        ├── mod.rs                  # Re-export API penyimpanan
-        ├── io.rs                   # Atomic write, rolling backup 3 generasi, deteksi Mode Portabel
-        ├── library_store.rs        # Indeks library, migrasi skema, & quarantine aman
-        ├── notebook_store.rs       # Penyimpanan per-notebook, deduplikasi aset SHA-256, recovery
-        ├── archive.rs              # Ekspor/impor arsip ZIP (.rnote / .zip) anti path-traversal
-        ├── export_png.rs           # Rasterizer PNG (termasuk grafik/tabel/formula LaTeX)
-        ├── export_svg.rs           # Generator vector XML SVG
-        ├── export_pdf.rs           # Integrasi PDFium (impor/ekspor PDF & validasi runtime PE)
-        ├── templates.rs            # Penyimpanan custom template & AppSettings
-        └── tests.rs                # 45 unit test storage, export, & recovery
+    ├── model/                      # Domain Model (8 berkas, 25 unit tests)
+    │   └──                         # mod.rs, document.rs, page.rs, objects.rs, color.rs, typography.rs, settings.rs, tests.rs
+    ├── app/                        # Antarmuka & Orkestrasi Aplikasi (68 berkas, 58 unit tests)
+    │   ├── mod.rs, state.rs, types.rs
+    │   ├── ui/                     # cover.rs, icons/ (paint_ui, paint_tools, widgets), theme/ (palette, chrome, tests)
+    │   ├── ops/                    # cover_cache (4 MB), navigation, persistence, undo (Arc<Page>), media_import, tests
+    │   └── features/               # Package-by-Feature:
+    │       ├── library/            # layout.rs, modals/ (notebook & folder), view/ (sidebar, toolbar, grid, list, tests)
+    │       ├── editor/             # shortcuts.rs, navbar/ (bar, popups, more_menu, tools_strip), floating_bar/, sidebar/, view/, modals/
+    │       └── settings/           # appearance_tab, guide_tab, inking_tab, shortcuts_tab, persistence, tests
+    ├── canvas/                     # Mesin Render Kanvas, Input, & Interaksi (36 berkas, 89 unit tests)
+    │   ├── mod.rs, types.rs, sampling.rs, primitives.rs, highlighter_renderer.rs, gizmo.rs, laser.rs, zoom_window.rs
+    │   ├── state/                  # mod, cache (6 MB mesh + 16 MB texture cap), eraser, selection_ops, undo (Arc<DrawObject>)
+    │   ├── interaction/            # mod, pointer_drag, drag_start, drag_move, drag_stop, post_render, quick_diagram
+    │   ├── render/                 # mod, objects (viewport culling), overlays
+    │   ├── widgets/                # mod, connector_toolbar, shape_toolbar, text_toolbar, inline_editors, equation_dialog
+    │   └── tests/                  # 6 suite uji kanvas terisolasi
+    ├── geometry/                   # Matematika 2D Murni & Mesin LaTeX (58 berkas, 133 unit tests)
+    │   ├── mod.rs, primitives.rs, curves.rs, eraser.rs, highlighter.rs, hit_test.rs, shapes.rs, snapping.rs, spatial_grid.rs, palm_rejection.rs, ocr.rs
+    │   ├── tessellation/           # stroke_math, style_decompose, ribbon, joins_caps
+    │   ├── transform/              # affine, page_rotation
+    │   ├── connectors/             # anchors, hit_test, routing
+    │   ├── shape_ops/              # diagram_starters, selection_frame, resize_ops
+    │   ├── math/                   # ast, expr, layout, parser, render, svg, symbols, utils, table/, tikz/ (PGFPlots 2D & 3D)
+    │   └── tests/                  # 10 suite uji geometri & LaTeX
+    └── storage/                    # Subsistem Penyimpanan Atomik & Ekspor (18 berkas, 48 unit tests)
+        ├── mod.rs, io.rs, library_store.rs, notebook_store.rs, archive.rs, templates.rs
+        ├── export/                 # mod, pdf.rs (PDFium), svg.rs (vektor XML), png/ (background, content, equation_raster, primitives)
+        └── tests/                  # persistence_tests, archive_tests, export_tests
 ```
+
+### ⚡ Optimasi Memori & Performa Runtime (Target < 70 MB)
+- **Font Atlas Terkuantisasi & Reset Otomatis:** Ukuran font kanvas dikuantisasi + definisi font di-*cache* global (`OnceLock`) + reset atlas otomatis ketika ukuran atlas $\ge 512\text{ px}$ saat keluar editor.
+- **Texture & Cover Thumbnail Cache Terbatas:** Cache gambar kanvas dibatasi **16 MB** (sisi maks `1600 px`) dengan *viewport culling*, sedangkan thumbnail sampul sidebar dibatasi **4 MB / 24 entri** (`220 px`, maks 2 pemuatan disk per frame).
+- **Mesh Cache Beranggaran Byte:** Cache tesselasi dibatasi **6 MB** dengan *AA bucketing* kasar (`1/2/4/8`) dan batas *join segments* (`2..=8`).
+- **Structural-Sharing Undo & Debounced Autosave:** Riwayat undo/redo kanvas memakai `Arc<DrawObject>` dan riwayat dokumen memakai `Arc<Page>`; autosave menggunakan debounce `1.5s` tanpa kloning seluruh `Notebook` maupun render ulang sampul yang tidak berubah.
 
 ---
 
