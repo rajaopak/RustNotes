@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Aplikasi buku catatan digital (digital notebook) berkinerja tinggi yang terinspirasi dari Goodnotes, dibangun 100% menggunakan Pure Rust (Native Desktop GUI).</strong>
+  <strong>A high-performance digital notebook application inspired by Goodnotes, built 100% in Pure Rust (Native Desktop GUI).</strong>
 </p>
 
 <p align="center">
@@ -13,205 +13,205 @@
   <img src="https://img.shields.io/badge/GUI-eframe%20%2F%20egui%200.31-blue" alt="egui 0.31">
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D6?logo=windows" alt="Windows 64-bit">
   <img src="https://img.shields.io/badge/Runtime-Zero%20Web%20Runtime-success" alt="Zero Web Runtime">
-  <img src="https://img.shields.io/badge/Tests-355%20Passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/Tests-367%20Passing-brightgreen" alt="Tests">
 </p>
 
 ---
 
-## ⚡ Ikhtisar & Keunggulan
+## ⚡ Overview & Why Pure Rust
 
-Sebagian besar aplikasi catatan modern dibangun menggunakan tumpukan teknologi berbasis web (Electron, Chromium, React, Node.js) yang memakan ratusan megabyte RAM dan sering mengalami latensi *inking*. **RustNotes** dirancang dari nol menggunakan **Pure Rust** dengan pustaka Immediate Mode GUI **`eframe` / `egui 0.31`** yang berkomunikasi langsung dengan GPU melalui painter native, tanpa Electron, Chromium, Node.js, maupun WebView.
+Most modern note-taking apps rely on heavy web stacks (Electron, Chromium, React, Node.js) that consume hundreds of megabytes of RAM and introduce inking latency. **RustNotes** is engineered from scratch in **Pure Rust** using Immediate Mode GUI (**`eframe` / `egui 0.31`**) driving native GPU meshes directly — with zero Electron, Chromium, Node.js, or WebView dependencies.
 
-### 📊 Perbandingan Metrik: Electron vs RustNotes
+### 📊 Metrics: Web / Electron vs RustNotes
 
-| Metrik | Aplikasi Catatan Berbasis Web/Electron | **RustNotes (Pure Rust)** |
+| Metric | Web / Electron Note Apps | **RustNotes (Pure Rust)** |
 |---|:---:|:---:|
-| **Ukuran Distribusi** | 150 MB – 300 MB+ | **~10.2 MB** (`rustnotes.exe`) + **~7.5 MB** (`pdfium.dll` x64 untuk PDF) |
-| **Konsumsi Memori RAM** | 450 MB – 1.2 GB | **~42.6 MB Private RAM** *(~86.1 MB Working Set inkl. driver GPU Windows; target aktif < 70 MB)* |
-| **Waktu Startup** | 2 – 5 detik | **< 0.1 detik (Instan)** |
-| **Mesin Render** | Web DOM / HTML Canvas / SVG | **Native GPU Immediate Mode Painter (60–144+ FPS)** |
-| **Ketergantungan Runtime** | Node.js, V8 Engine, Chromium, WebView | **Nol Web Runtime** *(hanya `pdfium.dll` BSD-3-Clause di samping `.exe`)* |
-| **Undo / Redo Reliability** | Sering desinkronisasi pada state DOM | **Deterministik (Per-Page Immutable Snapshot Stack)** |
+| **Distribution Size** | 150 MB – 300 MB+ | **~10.4 MB** (`rustnotes.exe`) + **~7.5 MB** (`pdfium.dll` x64 for PDF) |
+| **Memory Usage** | 450 MB – 1.2 GB | **~42.6 MB Private RAM** *(~86.1 MB Working Set incl. Windows GPU driver; active target < 70 MB)* |
+| **Cold Startup** | 2 – 5 seconds | **< 0.1 seconds (Instant)** |
+| **Rendering Pipeline** | DOM / HTML Canvas / SVG | **Native GPU Immediate Mode Painter (60–144+ FPS)** |
+| **Runtime Dependencies** | Node.js, V8, Chromium, WebView | **Zero Web Runtime** *(only BSD-3-Clause `pdfium.dll` beside `.exe`)* |
+| **Undo / Redo Reliability** | Prone to DOM state desync | **Deterministic (Structural-Sharing `Arc` Snapshots)** |
 
 ---
 
-## ✨ Fitur Utama
+## ✨ Key Features
 
-### 🖋️ 1. Mesin Inking & 12 Peralatan Kanvas Lengkap
-- **12 Alat Aktif:** `Pen`, `Pencil`, `Highlighter`, `Eraser`, `Lasso`, `Shape`, `Connector`, `Text`, `StickyNote`, `Equation` (LaTeX), `Laser`, dan `Hand`.
-- **Pen & Pencil:** Interpolasi kurva kuadratik Bézier (*midpoint smoothing*) dengan sensitivitas tekanan stylus yang dapat dikonfigurasi.
-- **Highlighter Bebas Tumpukan Gelap (*Overlap-Free*):** Menghasilkan pita semi-transparan rata (*flat chisel ends*) dengan pengaturan opasitas dan opsi sensitivitas tekanan tanpa bintik gelap di persimpangan goresan.
-- **Multi-layer Neon Laser Pointer:** Laser interaktif dengan 4 lapisan cahaya neon berlapis, peluruhan halus, serta mode warna **Solid** maupun **Rainbow**.
-- **Smart Shape Recognition & Connector Diagram:** Mendukung 9 jenis bentuk (`Rectangle`, `Ellipse`, `Line`, `Triangle`, `RightTriangle`, `ScaleneTriangle`, `Parallelogram`, `Diamond`, `Curve`), konektor `Straight` / `Orthogonal` / `Curved` dengan *connection sites*, *Quick Diagramming* (`Tab` / `Enter`), *Smart Alignment Guides*, dan kunci objek (`Ctrl+L`).
-- **Text Tool Presisi:** Inisialisasi bebas border/placeholder mengganggu, dukungan keluarga font (`Sans-Serif`, `Serif`, `Monospace`), gaya **Bold**, *Italic*, *Underline*, dan *Strikethrough*, perataan Kiri/Tengah/Kanan yang akurat di dalam bounding box, serta pengubahan ukuran interaktif yang mulus.
-- **Penghapus Cerdas:** Mode penghapus parsial (*Partial Stroke Splitter*) dan penghapus utuh (*Whole Stroke Eraser*) berbasis *spatial hash grid* + *Zoom Window* dengan *auto-advance* dan *Palm Rejection*.
+### 🖋️ 1. High-Precision Inking & 12 Canvas Tools
+- **12 Canvas Tools:** `Pen`, `Pencil`, `Highlighter`, `Eraser`, `Lasso`, `Shape`, `Connector`, `Text`, `StickyNote`, `Equation` (LaTeX), `Laser`, and `Hand`.
+- **Pen & Pencil:** Quadratic Bézier midpoint curve interpolation (`smooth_stroke_points`) with configurable stylus pressure sensitivity.
+- **Overlap-Free Highlighter:** Composited semi-transparent underlay layer with rounded/chisel ends, configurable opacity, optional pressure sensitivity, and zero dark-overlap artifacts where strokes cross.
+- **Multi-Layer Neon Laser Pointer:** 4-layer glowing laser trail with smooth hold/fade decay plus **Solid** and **Rainbow** color modes.
+- **Smart Shape Recognition & Connector Diagrams:** Recognizes 9 shapes (`Rectangle`, `Ellipse`, `Line`, `Triangle`, `RightTriangle`, `ScaleneTriangle`, `Parallelogram`, `Diamond`, `Curve`), supports `Straight` / `Orthogonal` / `Curved` attached connectors with snap sites, *Quick Diagramming* (`Tab` / `Enter`), *Smart Alignment Guides*, and object locking (`Ctrl+L`).
+- **Precision Inline Text Tool:** Clean inline editing without cluttered borders, font family presets (`Sans-Serif`, `Serif`, `Monospace`), **Bold**, *Italic*, Underline, Strikethrough, accurate Left/Center/Right alignment inside rotated/unrotated bounds, and smooth interactive scaling.
+- **Smart Eraser & Zoom Window:** Partial stroke splitter (`Partial`) and whole-stroke eraser (`Whole`) accelerated by a 2D spatial hash grid, paired with an auto-advancing *Zoom Window* and *Palm Rejection*.
 
-### 🎛️ 2. Floating Quick Tool Bar 4 Sisi (Kontekstual & Fleksibel)
-- **Tata Letak 4 Sisi Fleksibel:** Dapat di-*dock* pada sisi **Atas (Top)**, **Bawah (Bottom)**, **Kiri (Left)**, atau **Kanan (Right)** kanvas melalui *drag-to-redock* (dengan pratinjau zona drop di 4 sisi) maupun menu dock cepat.
-- **Toggle Tampil / Sembunyi:** Dapat ditampilkan atau disembunyikan kapan saja dari bilah editor, dan preferensi posisi serta visibilitasnya disimpan persisten ke `settings.json`.
-- **Kontrol Kontekstual Per-Tool & Anti-Tabrakan:** Menampilkan pengaturan cepat sesuai alat yang aktif (warna, ukuran/ketebalan, tipe garis, bentuk, perataan teks, mode eraser/lasso, mode warna laser, dll.) beserta tombol akses cepat ke pengaturan lengkap tool. Posisi bar otomatis menghindari panel *Side Pages*, kapsul Undo/Page, kapsul Zoom, *Zoom Window*, dan modal/popup.
+### 🎛️ 2. 4-Side Floating Quick Tool Bar & Transparent Editor Chrome
+- **4-Edge Flexible Docking:** Drag-to-redock the Floating Quick Tool Bar onto **Top**, **Bottom**, **Left**, or **Right** canvas edges (with live drop-zone previews) or via quick dock menus.
+- **Contextual & Collision-Free:** Dynamically exposes active tool controls (color presets, stroke width, stroke style, shape kind, text alignment, eraser/lasso/laser modes) while automatically avoiding the page sidebar, Undo/Redo pill, Page pill, Zoom capsule, Zoom Window, and popups.
+- **Frameless Navbar & Unified Floating Accent:** Customize navbar and floating control surface colors and opacity (`alpha = 0..255`), including full transparency (`A = 0`) with automatic frosted-contrast chips over light/white paper.
 
-### 🧮 3. Mesin LaTeX Native (Formula, Tabel, Geometri TikZ, & Grafik 2D/3D)
-- **Dukungan LaTeX Kaya Secara Offline:**
-  - **Formula Matematika:** Fraksi, akar, eksponen/subskrip, integral/penjumlahan, matriks (`pmatrix`/`bmatrix`/`cases`), simbol Yunani & operator.
-  - **Tabel:** Lingkungan `tabular` dan `array` dengan perataan kolom serta garis pemisah sel.
-  - **Geometri & Diagram TikZ:** Mendukung `\documentclass{article}`, `\usepackage{pgfplots}`, dan `\begin{tikzpicture}` untuk garis, lingkaran, poligon, kurva, koordinat, dan label.
-  - **Grafik 2D & Permukaan 3D PGFPlots:** Mendukung `\begin{axis}` dengan `\addplot` 2D maupun `\addplot3[surf]` 3D lengkap dengan domain $x, y$ dan pewarnaan permukaan.
-- **Pratinjau & Transformasi Akurat:** Modal penyunting dengan pratinjau langsung + template cepat, skalabilitas linear proporsional saat di-resize langsung maupun lewat Lasso, serta dukungan penuh pada ekspor PNG, SVG vektor, dan PDF.
+### 🧮 3. Offline Native LaTeX Engine (Math, Tables, TikZ Geometry & 2D/3D Plots)
+- **Rich Offline LaTeX & PGFPlots Support:**
+  - **Math Formulas:** Fractions, roots, exponents/subscripts, integrals/sums, matrices (`pmatrix`/`bmatrix`/`cases`), Greek letters, and operators.
+  - **Tables:** `tabular` and `array` environments with column alignment and cell borders.
+  - **TikZ Diagrams:** Supports `\documentclass{article}`, `\usepackage{pgfplots}`, and `\begin{tikzpicture}` for lines, circles, polygons, curves, labels, and arrow heads.
+  - **2D Plots & 3D Surfaces:** Supports `\begin{axis}` with 2D `\addplot` and 3D `\addplot3[surf]` surface meshes with lighting and colormaps.
+- **Spike-Free Scaling & Export:** Direct triangle-mesh triangulation (`build_polygon_fill_mesh` / `build_ellipse_fill_mesh`) eliminates polygon miter extrusion spikes when zoomed out or scaled down, with crisp vector SVG, high-DPI PNG, and PDF export.
 
-### 📐 4. Seleksi Lasso & Transformasi Objek Multi-Halaman
-- **Seleksi Fleksibel:** Seleksi bebas maupun persegi panjang dengan kurva lasso (*ray-casting* & deteksi perpotongan CCW).
-- **Transformasi Terisolasi & Stabil:** Geser (*move*), skala (*resize*), putar (*rotate*), serta *flip* horizontal/vertikal yang terisolasi bersih per halaman.
-- **Manajemen Objek & Clipboard Independen:** Salin, Potong, Tempel, Duplikasi, *Bring to Front / Send to Back*, kunci objek (`Ctrl+L`), serta integrasi tempel gambar dari clipboard OS Windows (`Ctrl+V`).
+### 📐 4. Lasso Selection & Multi-Object Diagram Transforms
+- **Flexible Selection:** Freeform lasso and rectangular selection powered by ray-casting and CCW segment intersection.
+- **Context-Aware Bounds & Transforms:** Selection frames resolve `Attached` connector endpoints against page objects so starter diagrams (`Flowchart`, `MindMap`, `Architecture3Tier`) move, resize, align, flip, copy, and paste accurately without pinning to `(0, 0)`.
+- **Independent Clipboard & OS Image Paste:** Copy, Cut, Paste, Duplicate (`Ctrl+D`), Bring to Front / Send to Back, Lock (`Ctrl+L`), and paste images directly from the Windows clipboard (`Ctrl+V`).
 
-### 📑 5. Manajemen Halaman, Template, & Organisasi Dokumen
-- **Rotasi Penuh Halaman:** Putar halaman 90° CW, 90° CCW, atau 180° — dimensi kertas dan seluruh objek (termasuk LaTeX, teks, shape, konektor, dan gambar) ikut berputar presisi.
-- **7 Preset Ukuran Kertas & 10 Template Bawaan:** `A4`, `Letter`, `A5`, `16:9 Slide`, `4:3 Standard`, `Square`, dan `Legacy` (Portrait/Landscape) dengan template `Blank`, `Ruled`, `RuledNarrow`, `RuledWide`, `Grid`, `GridFine`, `Dotted`, `DottedFine`, `Cornell`, dan `Isometric`, plus dukungan *Custom Templates*.
-- **Organisasi & Pencarian:** Folder bersarang, *Favorites*, *Trash* dengan pemulihan, pencarian global dan per-buku (`Ctrl+F`) berbasis OCR tulisan tangan lokal, serta UI dwibahasa (**Indonesia / English**) dan tema (**Dark / Light / System**).
+### 📑 5. Page Templates, Covers & Library Organization
+- **Live Page-1 Cover Previews:** Library cards render real Page-1 thumbnails matching each page's true aspect ratio and Portrait/Landscape orientation, cached asynchronously with bounded memory.
+- **7 Paper Size Presets & 10 Pixel-Snapped Templates:** `A4`, `Letter`, `A5`, `16:9 Slide`, `4:3 Standard`, `Square`, and `Legacy` (Portrait/Landscape or Custom pt) with `Blank`, `Ruled`, `RuledNarrow`, `RuledWide`, `Grid`, `GridFine`, `Dotted`, `DottedFine`, `Cornell`, and `Isometric` — snapped to physical pixels using sRGB premultiplied alpha so hairlines never flicker or wash out to white across zoom levels. Plus Custom Templates and full 90°/180° page rotation.
+- **Organization & Search:** Nested folders, *Favorites*, *Trash* with recovery, in-notebook & global search (`Ctrl+F`) with local handwriting OCR, bilingual UI (**English / Indonesian**), and **Dark / Light / System** themes.
 
-### 📦 6. Distribusi Windows (Installer Berbasis Versi & Edisi Portabel)
+### 📦 6. Windows Distribution (Version-Guarded Installer & Portable Edition)
 - **Windows Installer (`RustNotes-Setup.exe`):**
-  - Membundel `rustnotes.exe`, pustaka PDF **`pdfium.dll`** (x64), aset ikon, serta asosiasi berkas `.rnote`.
-  - **Versi lebih baru:** Otomatis mendeteksi instalasi RustNotes di Windows dan memperbarui aplikasi secara *in-place* tanpa mengganggu atau menghapus catatan pengguna.
-  - **Versi sama:** Memberi tahu pengguna bahwa versi tersebut sudah terpasang dan keluar dengan aman (kecuali diminta `/REINSTALL`).
-  - **Versi lebih lama (*outdated*):** Menampilkan peringatan dan memblokir instalasi agar pengguna tidak menimpa instalasi baru dengan versi lama yang berisiko memicu bug atau masalah kompatibilitas.
-- **Edisi Portabel (`RustNotes-Portable.zip`):**
-  - Berjalan mandiri di foldernya sendiri (`portable.txt` + `rustnotes.exe` + `pdfium.dll`) dengan seluruh catatan, pengaturan, template, dan log disimpan di `.\data\` di samping `rustnotes.exe`.
+  - Bundles `rustnotes.exe`, x64 **`pdfium.dll`**, icons, and `.rnote` file associations via Inno Setup 6 (`installer/rustnotes.iss`).
+  - **Newer version:** Detects existing installations (`HKCU` / `HKLM`) and upgrades binaries in-place while preserving all user notes in `%LOCALAPPDATA%\RustNotes\`.
+  - **Same version:** Notifies the user and exits cleanly unless `/REINSTALL` is passed.
+  - **Older version:** Warns and blocks installation so outdated installers never overwrite newer installations.
+- **Portable Edition (`RustNotes-Portable.zip`):**
+  - Runs standalone (`portable.txt` + `rustnotes.exe` + `pdfium.dll`), storing notebooks, settings, templates, and crash logs inside `.\data\`.
 
 ---
 
-## ⌨️ Pintasan Keyboard Default
+## ⌨️ Default Keyboard Shortcuts
 
-Seluruh **27 pintasan** dapat dikustomisasi secara bebas melalui dialog pintasan (`F1` atau `?`) dan disimpan ke `settings.json`.
+All **27 shortcuts** can be customized in the Shortcuts modal (`F1` or `?`) and persisted to `settings.json`.
 
-| Pintasan Default | Aksi |
+| Default Shortcut | Action |
 |---|---|
-| `Ctrl + Z` / `Ctrl + Y` | Membatalkan (*Undo*) / Mengulang (*Redo*) |
-| `Ctrl + S` | Simpan dokumen saat ini secara instan |
-| `Ctrl + F` | Buka pencarian teks & OCR di dalam buku catatan |
-| `Ctrl + A` | Pilih semua objek di halaman aktif |
-| `Ctrl + C` / `Ctrl + X` | Salin (*Copy*) / Potong (*Cut*) objek seleksi |
-| `Ctrl + V` | Tempelkan (*Paste*) objek aplikasi atau gambar Windows clipboard |
-| `Ctrl + D` | Duplikasi objek seleksi langsung di tempat |
-| `Ctrl + L` | Kunci (*Lock*) / Buka kunci (*Unlock*) objek terpilih |
-| `Delete` | Hapus objek terpilih |
+| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
+| `Ctrl + S` | Save current notebook immediately |
+| `Ctrl + F` | Open text & handwriting OCR search inside notebook |
+| `Ctrl + A` | Select all objects on active page |
+| `Ctrl + C` / `Ctrl + X` | Copy / Cut selected objects |
+| `Ctrl + V` | Paste copied objects or Windows clipboard image |
+| `Ctrl + D` | Duplicate selected objects in place |
+| `Ctrl + L` | Lock / Unlock selected objects |
+| `Delete` | Delete selected objects |
 | `P` / `B` / `H` / `E` | Pen / Pencil / Highlighter / Eraser |
 | `L` / `T` / `S` / `C` / `N` | Lasso / Text / Shape / Connector / Sticky Note |
-| `Alt + E` / `R` / `Space` | Equation (LaTeX) / Laser Pointer / Hand (Geser Kanvas) |
-| `F6` / `Alt + Z` / `Alt + G` | Toggle Panel Halaman / Zoom Window / Grid Snapping |
-| `Tab` / `Enter` | *Quick Diagramming* bentuk anak (kanan) / saudara (bawah) |
-| `Ctrl + Scroll` / `Ctrl + 0` | Zoom In/Out pada kursor / Reset Zoom 100% |
-| `F1` / `?` | Buka dialog pintasan keyboard & panduan |
+| `Alt + E` / `R` / `Space` | Equation (LaTeX) / Laser Pointer / Hand (Pan Canvas) |
+| `F6` / `Alt + Z` / `Alt + G` | Toggle Pages Sidebar / Zoom Window / Grid Snapping |
+| `Tab` / `Enter` | Quick Diagramming: add child shape (right) / sibling (below) |
+| `Ctrl + Scroll` / `Ctrl + 0` | Zoom In/Out at cursor / Reset Zoom to 100% |
+| `F1` / `?` | Open Keyboard Shortcuts & Canvas Guide |
 
 ---
 
-## 🚀 Memulai (Build & Paket Distribusi)
+## 🚀 Getting Started (Build, Test & Package)
 
-### Prasyarat
-- **Sistem Operasi:** Windows 10 atau Windows 11 (64-bit).
-- **Rust Toolchain:** Rust edisi 2024 ($\ge 1.85$) target `x86_64-pc-windows-msvc`.
-- *(Opsional untuk installer)* **Inno Setup 6** (`ISCC.exe`) untuk mengompilasi `installer/rustnotes.iss`.
+### Prerequisites
+- **OS:** Windows 10 or Windows 11 (64-bit).
+- **Rust Toolchain:** Rust 2024 edition (`>= 1.85`), target `x86_64-pc-windows-msvc`.
+- *(Optional for installer)* **Inno Setup 6** (`ISCC.exe`) for compiling `installer/rustnotes.iss`.
 
-### Langkah Kompilasi & Verifikasi
+### Build, Verify & Package Commands
 
 ```powershell
 git clone https://github.com/rajaopak/RustNotes.git
 cd rustnotes-app
 
-# 1. Verifikasi format, linter, dan seluruh unit/integration tests (355 tests)
+# 1. Check formatting, clippy lints (zero warnings), and run all 367 tests
 cargo fmt --check
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
 cargo test
 
-# 2. Kompilasi biner Release (build.rs otomatis memvalidasi & menyalin pdfium.dll x64)
+# 2. Build Release binary (build.rs validates and copies x64 pdfium.dll automatically)
 cargo build --release
 
-# 3. Validasi runtime lokal & inisialisasi PDFium
+# 3. Validate runtime and PDFium initialization
 .\target\release\rustnotes.exe --verify-runtime
 
-# 4. (Opsional) Paketkan Edisi Portabel ke dist\RustNotes-Portable.zip
+# 4. (Optional) Build Portable ZIP (dist\RustNotes-Portable.zip)
 .\package_portable.ps1
 
-# 5. (Opsional, butuh Inno Setup 6) Bangun & uji lifecycle Windows Installer
-iscc installer\rustnotes.iss
-.\scripts\verify_installer.ps1 -InstallerPath "dist\RustNotes-Setup.exe"
+# 5. (Optional, requires Inno Setup 6) Build & lifecycle-test Windows Installer
+.\scripts\build_installer.ps1 -Verify
 ```
 
-Lihat [docs/RELEASE.md](docs/RELEASE.md) untuk rincian lengkap aturan rilis, PDFium, dan kebijakan versi installer.
+See [docs/RELEASE.md](docs/RELEASE.md) for full release checklists, PDFium diagnostics, and installer version policies.
 
 ---
 
-## 🏗️ Struktur Arsitektur Kode (Feature-Based Modular Monolith / DDD)
+## 🏗️ Codebase Architecture (Feature-Based Modular Monolith / DDD)
 
-Basis kode RustNotes menggunakan pendekatan **Feature-Based Architecture / Modular Monolith** dengan batas tegas antara Domain (`model`, `geometry`), Canvas Engine (`canvas`), Storage/Infrastructure (`storage`), dan Application Shell (`app/{ui, ops, features}`) — terdiri dari **191 berkas `.rs`** yang terfokus dan bebas *dead code*:
+RustNotes is structured as a **Feature-Based Modular Monolith** with strict boundaries between Domain (`model`, `geometry`), Canvas Engine (`canvas`), Storage/Export Infrastructure (`storage`), and Application Shell (`app/{ui, ops, features}`) — spanning **192 `.rs` files** and **367 tests**:
 
 ```text
 rustnotes-app/
-├── Cargo.toml                      # Konfigurasi dependensi dan profil rilis (LTO)
-├── build.rs                        # Validasi PE x64 & penyalinan otomatis pdfium.dll
-├── pdfium.dll                      # Pustaka rendering & impor/ekspor PDF (x86_64, BSD-3-Clause)
-├── lib/pdfium.dll.lib              # Import library untuk link build (tidak dibundel)
-├── package_portable.ps1            # Skrip pemaketan RustNotes-Portable.zip
-├── installer/rustnotes.iss         # Skrip Inno Setup 6 (upgrade/same-version/downgrade guard)
-├── scripts/verify_installer.ps1    # Uji otomatis installer (lifecycle, PDFium, & proteksi notes)
-├── docs/RELEASE.md                 # Panduan rilis, PDFium, dan kebijakan versi installer
-├── .github/workflows/              # CI Windows (ci.yml & windows-release.yml)
-├── assets/                         # Aset ikon aplikasi (icon.ico, icon.png)
+├── Cargo.toml                        # Dependencies and LTO release profile
+├── build.rs                          # x64 PE validation & auto-copy for pdfium.dll
+├── pdfium.dll                        # PDF import/export runtime library (x86_64, BSD-3-Clause)
+├── lib/pdfium.dll.lib                # MSVC import library (compile-time only)
+├── package_portable.ps1              # Assembles & validates dist\RustNotes-Portable.zip
+├── installer/rustnotes.iss           # Inno Setup 6 script (SemVer upgrade/downgrade guards)
+├── scripts/
+│   ├── build_installer.ps1           # Validates binaries, builds RustNotes-Setup.exe & optionally verifies lifecycle
+│   └── verify_installer.ps1          # Automated 4-stage installer lifecycle & canary smoke test
+├── docs/RELEASE.md                   # Release, PDFium & installer policy documentation
+├── .github/workflows/                # Windows CI (ci.yml) & release automation (windows-release.yml)
+├── assets/                           # Application icons (icon.ico, icon.png)
 └── src/
-    ├── main.rs                     # Entry point, --verify-runtime, file association, fonts
-    ├── lib.rs                      # Root crate library
-    ├── crash_handler.rs            # Panic hook otomatis menulis log ke folder data aktif\logs\
-    ├── model/                      # Domain Model (8 berkas, 25 unit tests)
-    │   └──                         # mod.rs, document.rs, page.rs, objects.rs, color.rs, typography.rs, settings.rs, tests.rs
-    ├── app/                        # Antarmuka & Orkestrasi Aplikasi (68 berkas, 58 unit tests)
+    ├── main.rs                       # Entry point, --verify-runtime, .rnote association, font init
+    ├── lib.rs                        # Crate root
+    ├── crash_handler.rs              # Panic hook writing logs to <storage_dir>\logs\ (2 tests)
+    ├── model/                        # Domain Model (8 files, 25 tests)
+    │   └──                           # mod.rs, document.rs, page.rs, objects.rs, color.rs, typography.rs, settings.rs, tests.rs
+    ├── app/                          # Presentation & App Orchestration (68 files, 62 tests)
     │   ├── mod.rs, state.rs, types.rs
-    │   ├── ui/                     # cover.rs, icons/ (paint_ui, paint_tools, widgets), theme/ (palette, chrome, tests)
-    │   ├── ops/                    # cover_cache (4 MB), navigation, persistence, undo (Arc<Page>), media_import, tests
-    │   └── features/               # Package-by-Feature:
-    │       ├── library/            # layout.rs, modals/ (notebook & folder), view/ (sidebar, toolbar, grid, list, tests)
-    │       ├── editor/             # shortcuts.rs, navbar/ (bar, popups, more_menu, tools_strip), floating_bar/, sidebar/, view/, modals/
-    │       └── settings/           # appearance_tab, guide_tab, inking_tab, shortcuts_tab, persistence, tests
-    ├── canvas/                     # Mesin Render Kanvas, Input, & Interaksi (36 berkas, 89 unit tests)
+    │   ├── ui/                       # cover.rs, icons/ (paint_ui, paint_tools, widgets), theme/ (palette, chrome, tests)
+    │   ├── ops/                      # cover_cache (4 MB), navigation, persistence, undo (Arc<Page>), media_import, tests
+    │   └── features/                 # Package-by-Feature:
+    │       ├── library/              # layout.rs, modals/ (notebook & folder), view/ (sidebar, toolbar, grid, list, tests)
+    │       ├── editor/               # shortcuts.rs, navbar/ (bar, popups, more_menu, tools_strip), floating_bar/, sidebar/, view/, modals/
+    │       └── settings/             # appearance_tab, guide_tab, inking_tab, shortcuts_tab, persistence, tests
+    ├── canvas/                       # Rendering, Input Pipeline & Interaction (37 files, 96 tests)
     │   ├── mod.rs, types.rs, sampling.rs, primitives.rs, highlighter_renderer.rs, gizmo.rs, laser.rs, zoom_window.rs
-    │   ├── state/                  # mod, cache (6 MB mesh + 16 MB texture cap), eraser, selection_ops, undo (Arc<DrawObject>)
-    │   ├── interaction/            # mod, pointer_drag, drag_start, drag_move, drag_stop, post_render, quick_diagram
-    │   ├── render/                 # mod, objects (viewport culling), overlays
-    │   ├── widgets/                # mod, connector_toolbar, shape_toolbar, text_toolbar, inline_editors, equation_dialog
-    │   └── tests/                  # 6 suite uji kanvas terisolasi
-    ├── geometry/                   # Matematika 2D Murni & Mesin LaTeX (58 berkas, 133 unit tests)
+    │   ├── state/                    # mod, cache (6 MB mesh + 16 MB texture cap), texture_loader, eraser, selection_ops, undo (Arc<DrawObject>)
+    │   ├── interaction/              # mod, pointer_drag, drag_start, drag_move, drag_stop, post_render, quick_diagram
+    │   ├── render/                   # mod, objects (viewport culling), overlays
+    │   ├── widgets/                  # mod, connector_toolbar, shape_toolbar, text_toolbar, inline_editors, equation_dialog
+    │   └── tests/                    # 6 isolated canvas test suites
+    ├── geometry/                     # Pure 2D Geometry & LaTeX Engine (58 files, 134 tests)
     │   ├── mod.rs, primitives.rs, curves.rs, eraser.rs, highlighter.rs, hit_test.rs, shapes.rs, snapping.rs, spatial_grid.rs, palm_rejection.rs, ocr.rs
-    │   ├── tessellation/           # stroke_math, style_decompose, ribbon, joins_caps
-    │   ├── transform/              # affine, page_rotation
-    │   ├── connectors/             # anchors, hit_test, routing
-    │   ├── shape_ops/              # diagram_starters, selection_frame, resize_ops
-    │   ├── math/                   # ast, expr, layout, parser, render, svg, symbols, utils, table/, tikz/ (PGFPlots 2D & 3D)
-    │   └── tests/                  # 10 suite uji geometri & LaTeX
-    └── storage/                    # Subsistem Penyimpanan Atomik & Ekspor (18 berkas, 48 unit tests)
+    │   ├── tessellation/             # stroke_math, style_decompose, ribbon, joins_caps
+    │   ├── transform/                # affine, page_rotation
+    │   ├── connectors/               # anchors, hit_test, routing
+    │   ├── shape_ops/                # diagram_starters, selection_frame, resize_ops
+    │   ├── math/                     # ast, expr, layout, parser, render, svg, symbols, utils, table/, tikz/ (2D & 3D PGFPlots)
+    │   └── tests/                    # 10 geometry & LaTeX test suites
+    └── storage/                      # Atomic Persistence & Export Subsystem (18 files, 48 tests)
         ├── mod.rs, io.rs, library_store.rs, notebook_store.rs, archive.rs, templates.rs
-        ├── export/                 # mod, pdf.rs (PDFium), svg.rs (vektor XML), png/ (background, content, equation_raster, primitives)
-        └── tests/                  # persistence_tests, archive_tests, export_tests
+        ├── export/                   # mod, pdf.rs (PDFium), svg.rs (vector XML), png/ (background, content, equation_raster, primitives)
+        └── tests/                    # persistence_tests, archive_tests, export_tests
 ```
 
-### ⚡ Optimasi Memori & Performa Runtime (Target < 70 MB)
-- **Font Atlas Terkuantisasi & Reset Otomatis:** Ukuran font kanvas dikuantisasi + definisi font di-*cache* global (`OnceLock`) + reset atlas otomatis ketika ukuran atlas $\ge 512\text{ px}$ saat keluar editor.
-- **Texture & Cover Thumbnail Cache Terbatas:** Cache gambar kanvas dibatasi **16 MB** (sisi maks `1600 px`) dengan *viewport culling*, sedangkan thumbnail sampul sidebar dibatasi **4 MB / 24 entri** (`220 px`, maks 2 pemuatan disk per frame).
-- **Mesh Cache Beranggaran Byte:** Cache tesselasi dibatasi **6 MB** dengan *AA bucketing* kasar (`1/2/4/8`) dan batas *join segments* (`2..=8`).
-- **Structural-Sharing Undo & Debounced Autosave:** Riwayat undo/redo kanvas memakai `Arc<DrawObject>` dan riwayat dokumen memakai `Arc<Page>`; autosave menggunakan debounce `1.5s` tanpa kloning seluruh `Notebook` maupun render ulang sampul yang tidak berubah.
+### ⚡ Scalability & Memory Optimization Highlights
+- **Viewport Virtualization (500+ Pages):** Both `ContinuousVertical` canvas ([canvas_host.rs](src/app/features/editor/view/canvas_host.rs)) and the sidebar thumbnails panel ([thumbnails.rs](src/app/features/editor/sidebar/thumbnails.rs)) use `ScrollArea::show_viewport` + binary search (`visible_page_range`), iterating and building widgets strictly for visible pages.
+- **Batched Single-Mesh Paper Patterns:** Each page's background template emits a single pixel-snapped GPU `Mesh` with sRGB premultiplied alpha ([primitives.rs](src/canvas/primitives.rs)), keeping zoom `0.40x..5.0x` stutter-free.
+- **Async Zoom-Aware Texture LOD:** Background worker ([texture_loader.rs](src/canvas/state/texture_loader.rs)) decodes & downscales PDF/image backgrounds into `512` / `1024` / `1600` px tiers with generation cancellation, 2 GPU uploads/frame cap, and non-visible-first LRU eviction inside a **16 MB** texture budget.
+- **Bounded Caches, Zero-Alloc Fast Paths & Streaming I/O:** **6 MB** mesh cache (`AA` bucketing `1/2/4/8`), **4 MB / 24-entry** cover/sidebar thumbnail caches, quantized font atlas with auto-reset at `>= 512 px`, `Arc`-shared undo history, `SelectionData::empty()` zero-alloc fast path, and `BufReader` streaming JSON deserialization ([notebook_store.rs](src/storage/notebook_store.rs)).
 
 ---
 
-## 🛡️ Keamanan & Privasi Data
+## 🛡️ Data Security & Privacy
 
-- **100% Offline & Lokal:** Tidak ada data atau telemetri yang dikirim ke server eksternal.
-  - **Installed Mode:** Data disimpan di **`%LOCALAPPDATA%\RustNotes\`** (tidak menulis ke `Program Files`, sehingga aman saat update/reinstall installer).
-  - **Portable Mode:** Jika terdapat berkas `portable.txt` (atau `.portable` / folder `data/`) di samping `rustnotes.exe`, seluruh data disimpan lokal di **`.\data\`**.
-- **Penyimpanan Atomik & Rolling Backup:** Menggunakan berkas temporer `.tmp` $\rightarrow$ `sync_all` $\rightarrow$ rotasi cadangan `.previous.json` & `.bak.1..3.json` sebelum *rename* atomik (lengkap dengan mekanisme rollback jika file terkunci sementara di Windows).
-- **Schema Versioning:** `CURRENT_SCHEMA_VERSION = 3` (Library) dan `CURRENT_NOTEBOOK_SCHEMA_VERSION` dengan penolakan penimpaan berkas dari versi aplikasi yang lebih baru.
-- **Ekstraksi Arsip Aman:** Proteksi path traversal (`..`) dan batas ukuran ekstraksi untuk arsip `.rnote`/`.zip`.
+- **100% Offline & Local:** No data or telemetry ever leaves your machine.
+  - **Installed Mode:** Stores notebooks and settings in **`%LOCALAPPDATA%\RustNotes\`** (never writes into `Program Files`, preserving all notes across upgrades and standard uninstalls).
+  - **Portable Mode:** Enabled when `portable.txt` (or `.portable` / `data/`) exists beside `rustnotes.exe`, storing everything locally inside **`.\data\`**.
+- **Atomic Saves & Rolling Backups:** Writes temporary `.tmp` files, calls `sync_all`, and rotates `.previous.json` & `.bak.1..3.json` backups before atomic replacement.
+- **Schema Versioning & Safe Archives:** Rejects overwriting newer schema files (`CURRENT_SCHEMA_VERSION = 3` / `CURRENT_NOTEBOOK_SCHEMA_VERSION`) and enforces path-traversal & size guards on `.rnote`/`.zip` imports.
 
 ---
 
-## 📄 Lisensi
+## 📄 License
 
-Proyek ini dilisensikan di bawah lisensi terbuka [MIT License](LICENSE).
-`pdfium.dll` merupakan perangkat lunak sumber terbuka berlisensi **BSD 3-Clause License**.
+Licensed under the [MIT License](LICENSE).
+`pdfium.dll` is open-source software licensed under the **BSD 3-Clause License**.
