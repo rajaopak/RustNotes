@@ -1,25 +1,17 @@
-pub mod cover;
-pub mod document_ops;
-pub mod editor_navbar;
-pub mod editor_sidebar;
-pub mod editor_view;
-pub mod floating_tool_bar;
-pub mod icons;
-pub mod library_layout;
-pub mod library_modals;
-pub mod library_view;
-pub mod modals;
-pub mod shortcuts;
+pub mod features;
+pub mod ops;
 pub mod state;
-pub mod theme;
 pub mod types;
+pub mod ui;
 
-pub use cover::*;
-pub use icons::*;
-pub use shortcuts::*;
+pub use features::editor::shortcuts;
+pub use features::editor::shortcuts::*;
 pub use state::*;
-pub use theme::*;
 pub use types::*;
+pub use ui::cover::*;
+pub use ui::icons::*;
+pub use ui::theme::*;
+pub use ui::{cover, icons, theme};
 
 use crate::storage::LoadStatus;
 use eframe::egui::{self, Align, Layout, Margin, RichText, Stroke, Vec2};
