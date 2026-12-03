@@ -58,3 +58,53 @@ fn test_library_drag_move_notebooks_and_folder_cycle_guard() {
     assert!(!app.move_folder_to_parent("f1", Some("f2")));
     assert_eq!(app.library.folders[0].parent_id, None);
 }
+
+#[test]
+fn test_new_notebook_modal_omits_cover_preview_and_cover_color() {
+    for lang in [AppLanguage::English, AppLanguage::Indonesian] {
+        let mut app = RustNotesApp::default();
+        app.settings.language = lang;
+        app.show_new_notebook_modal = true;
+
+        let ctx = egui::Context::default();
+        let make_input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            ..Default::default()
+        };
+        // Step 2 frames so auto-sized anchored egui::Window becomes visible on frame 2
+        let _ = ctx.run(make_input(), |ctx| {
+            crate::app::setup_rustnotes_theme(ctx, ThemeMode::Dark);
+            app.render_library_view(ctx);
+        });
+        let out = ctx.run(make_input(), |ctx| {
+            crate::app::setup_rustnotes_theme(ctx, ThemeMode::Dark);
+            app.render_library_view(ctx);
+        });
+
+        let mut texts = Vec::new();
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                texts.push(t.galley.text().to_string());
+            }
+        }
+        assert!(
+            !texts.iter().any(|t| matches!(
+                t.as_str(),
+                "Cover preview" | "Pratinjau sampul" | "Cover color" | "Warna sampul"
+            )),
+            "New notebook modal must not render cover preview or cover color labels: {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| matches!(t.as_str(), "Paper size" | "Ukuran kertas")),
+            "New notebook modal must still render Paper size label"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| matches!(t.as_str(), "Paper template" | "Template kertas")),
+            "New notebook modal must still render Paper template label"
+        );
+    }
+}

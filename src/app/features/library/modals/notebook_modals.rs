@@ -2,7 +2,6 @@ use super::folder_modals::folder_picker_row;
 use crate::app::features::library::layout::folder_path_label;
 use crate::app::state::RustNotesApp;
 use crate::app::types::{COVER_PALETTE, PAPER_COLOR_PRESETS};
-use crate::app::ui::cover::draw_rustnotes_cover;
 use crate::app::ui::icons::{Icon, paint_icon};
 use crate::app::ui::theme::{
     RADIUS_MD, RADIUS_SM, ROW_COMPACT, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, TYPE_META,
@@ -34,7 +33,7 @@ impl RustNotesApp {
                 ui.add_space(SPACE_XS);
 
                 ui.columns(2, |cols| {
-                    // Left Column: Cover & Title & Paper Size
+                    // Left Column: Title & Paper Size
                     cols[0].vertical(|ui| {
                         ui.label(
                             ui_medium(ui.ctx(), lang.tr("Judul", "Title"), TYPE_SECONDARY)
@@ -44,63 +43,6 @@ impl RustNotesApp {
                         ui.text_edit_singleline(&mut self.new_notebook_title);
                         ui.add_space(SPACE_MD);
 
-                        ui.label(
-                            ui_medium(
-                                ui.ctx(),
-                                lang.tr("Pratinjau sampul", "Cover preview"),
-                                TYPE_SECONDARY,
-                            )
-                            .color(palette.text_primary),
-                        );
-                        ui.add_space(SPACE_XS);
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(120.0, 156.0), Sense::hover());
-                        let title_preview = if self.new_notebook_title.trim().is_empty() {
-                            lang.tr("Buku Tanpa Judul", "Untitled Notebook")
-                        } else {
-                            self.new_notebook_title.trim()
-                        };
-                        draw_rustnotes_cover(
-                            &ui.painter_at(rect),
-                            rect,
-                            title_preview,
-                            self.new_notebook_cover,
-                            false,
-                        );
-
-                        ui.add_space(SPACE_MD);
-                        ui.label(
-                            ui_medium(
-                                ui.ctx(),
-                                lang.tr("Warna sampul", "Cover color"),
-                                TYPE_SECONDARY,
-                            )
-                            .color(palette.text_primary),
-                        );
-                        ui.add_space(SPACE_XS);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::splat(SPACE_SM);
-                            for c in COVER_PALETTE {
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-                                let stroke = if self.new_notebook_cover == c {
-                                    Stroke::new(2.0_f32, palette.accent)
-                                } else {
-                                    Stroke::new(1.0_f32, palette.border_strong)
-                                };
-                                ui.painter_at(rect).rect(
-                                    rect,
-                                    RADIUS_SM,
-                                    c,
-                                    stroke,
-                                    StrokeKind::Outside,
-                                );
-                                if resp.clicked() {
-                                    self.new_notebook_cover = c;
-                                }
-                            }
-                        });
-                        ui.add_space(SPACE_MD);
                         ui.label(
                             ui_medium(
                                 ui.ctx(),
