@@ -25,15 +25,15 @@ pub(crate) fn adaptive_pattern_step(
 
 #[inline]
 fn scale_alpha(color: Color32, factor: f32) -> Color32 {
-    if (factor - 1.0).abs() < 1e-3 {
+    let f = factor.clamp(0.0, 1.0);
+    if (f - 1.0).abs() < 1e-3 {
         color
     } else {
-        Color32::from_rgba_unmultiplied(
-            color.r(),
-            color.g(),
-            color.b(),
-            ((color.a() as f32) * factor).round().clamp(8.0, 255.0) as u8,
-        )
+        let r = ((color.r() as f32) * f).round().clamp(0.0, 255.0) as u8;
+        let g = ((color.g() as f32) * f).round().clamp(0.0, 255.0) as u8;
+        let b = ((color.b() as f32) * f).round().clamp(0.0, 255.0) as u8;
+        let a = ((color.a() as f32) * f).round().clamp(1.0, 255.0) as u8;
+        Color32::from_rgba_premultiplied(r, g, b, a)
     }
 }
 
@@ -49,7 +49,7 @@ pub(crate) fn snap_hairline_span(
     let ppp = ppp.max(1.0);
     let phys_w = (logical_thickness * ppp).max(0.05);
     let (snapped_phys_w, alpha_scale) = if phys_w < 1.0 {
-        (1.0, phys_w)
+        (1.0, phys_w.clamp(0.78, 1.0))
     } else {
         (phys_w.round().max(1.0), 1.0)
     };

@@ -627,3 +627,65 @@ fn test_draw_paper_pattern_pixel_snapped_prevents_subpixel_dropout() {
         }
     }
 }
+
+#[test]
+fn test_draw_paper_pattern_srgb_premul_never_blows_out_to_white() {
+    let ctx = egui::Context::default();
+    let templates = [
+        PageTemplate::Ruled,
+        PageTemplate::RuledNarrow,
+        PageTemplate::RuledWide,
+        PageTemplate::Grid,
+        PageTemplate::GridFine,
+        PageTemplate::Dotted,
+        PageTemplate::DottedFine,
+        PageTemplate::Isometric,
+        PageTemplate::Cornell,
+    ];
+    let backgrounds = [Color32::WHITE, Color32::from_rgb(255, 254, 250)];
+
+    for zoom in [0.40_f32, 0.95_f32, 1.0_f32] {
+        for tmpl in templates {
+            let page_rect =
+                egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(595.0 * zoom, 842.0 * zoom));
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(1280.0, 1200.0),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let painter = ui.painter_at(page_rect);
+                        crate::canvas::draw_paper_pattern(&painter, page_rect, tmpl, zoom);
+                    });
+            });
+
+            let mut checked_vertices = 0usize;
+            for clipped in &out.shapes {
+                if let egui::Shape::Mesh(m) = &clipped.shape {
+                    for v in &m.vertices {
+                        checked_vertices += 1;
+                        let c = v.color;
+                        assert!(
+                            c.r() <= c.a() && c.g() <= c.a() && c.b() <= c.a(),
+                            "{tmpl:?} at zoom {zoom} emitted non-premultiplied/additive vertex color {c:?}"
+                        );
+                        let inv_a = 1.0 - (c.a() as f32 / 255.0);
+                        for bg in backgrounds {
+                            let out_r = (c.r() as f32 + inv_a * bg.r() as f32).round();
+                            assert!(
+                                out_r <= 242.0,
+                                "{tmpl:?} at zoom {zoom} blended over {bg:?} washed out to R={out_r} (vertex color {c:?})"
+                            );
+                        }
+                    }
+                }
+            }
+            assert!(checked_vertices > 0);
+        }
+    }
+}
