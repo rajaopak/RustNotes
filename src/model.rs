@@ -1694,6 +1694,13 @@ pub struct AppSettings {
     /// Warna aksen navbar editor (default: Classic RustNotes Navy #223E62).
     #[serde(default = "default_editor_navbar_accent_color")]
     pub editor_navbar_accent_color: ColorData,
+    /// Mengaktifkan warna aksen khusus terpadu pada 4 kontrol mengambang editor
+    /// (Floating Quick Tool Bar, Undo/Redo, Navigasi Halaman, dan Zoom In/Out).
+    #[serde(default)]
+    pub editor_floating_accent_enabled: bool,
+    /// Warna aksen terpadu kontrol mengambang editor (default: Classic RustNotes Navy #223E62).
+    #[serde(default = "default_editor_navbar_accent_color")]
+    pub editor_floating_accent_color: ColorData,
 }
 
 pub fn default_editor_navbar_accent_color() -> ColorData {
@@ -2006,6 +2013,8 @@ impl Default for AppSettings {
             floating_tool_bar_dock: FloatingToolBarDock::Top,
             editor_navbar_accent_enabled: true,
             editor_navbar_accent_color: default_editor_navbar_accent_color(),
+            editor_floating_accent_enabled: false,
+            editor_floating_accent_color: default_editor_navbar_accent_color(),
         }
     }
 }
@@ -2869,9 +2878,17 @@ mod tests {
             b: 62,
             a: 255,
         };
+        let custom_translucent = ColorData {
+            r: 18,
+            g: 36,
+            b: 60,
+            a: 0,
+        };
         let settings = AppSettings {
             editor_navbar_accent_enabled: false,
             editor_navbar_accent_color: custom_navy.clone(),
+            editor_floating_accent_enabled: true,
+            editor_floating_accent_color: custom_translucent.clone(),
             ..Default::default()
         };
         let json = serde_json::to_string(&settings).expect("serialize navbar accent settings");
@@ -2879,12 +2896,19 @@ mod tests {
             serde_json::from_str(&json).expect("deserialize navbar accent settings");
         assert!(!decoded.editor_navbar_accent_enabled);
         assert_eq!(decoded.editor_navbar_accent_color, custom_navy);
+        assert!(decoded.editor_floating_accent_enabled);
+        assert_eq!(decoded.editor_floating_accent_color, custom_translucent);
 
         let legacy: AppSettings =
             serde_json::from_str("{}").expect("deserialize legacy empty json");
         assert!(legacy.editor_navbar_accent_enabled);
         assert_eq!(
             legacy.editor_navbar_accent_color,
+            default_editor_navbar_accent_color()
+        );
+        assert!(!legacy.editor_floating_accent_enabled);
+        assert_eq!(
+            legacy.editor_floating_accent_color,
             default_editor_navbar_accent_color()
         );
     }

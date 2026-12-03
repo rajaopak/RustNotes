@@ -1074,12 +1074,18 @@ impl RustNotesApp {
             );
             self.render_floating_tool_bar(ctx, nb_idx, safe_overlay_rect);
 
+            let floating_palette = UiPalette::for_editor_surface(
+                &palette,
+                self.settings.editor_floating_accent_enabled,
+                self.settings.editor_floating_accent_color.to_color32(),
+            );
+            let floating_low_alpha = floating_palette.is_low_alpha_surface();
             let pill_frame = || {
                 egui::Frame::NONE
-                    .fill(palette.bg_elevated)
+                    .fill(floating_palette.bg_elevated)
                     .stroke(Stroke::NONE)
                     .corner_radius(RADIUS_LG)
-                    .shadow(palette.floating_shadow())
+                    .shadow(palette.floating_shadow_scaled(floating_palette.bg_elevated))
                     .inner_margin(egui::Margin::symmetric(SPACE_SM as i8, SPACE_XS as i8))
             };
 
@@ -1114,21 +1120,24 @@ impl RustNotesApp {
                                 },
                             );
                             if ui.is_rect_visible(u_rect) {
-                                if undo_enabled && u_resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        u_rect,
-                                        RADIUS_MD,
-                                        palette.btn_neutral_hover,
-                                    );
+                                let u_fill = if undo_enabled && u_resp.hovered() {
+                                    Some(floating_palette.btn_neutral_hover)
+                                } else if floating_low_alpha {
+                                    Some(floating_palette.btn_neutral_bg)
+                                } else {
+                                    None
+                                };
+                                if let Some(fill) = u_fill {
+                                    ui.painter().rect_filled(u_rect, RADIUS_MD, fill);
                                 }
                                 icons::paint_icon(
                                     ui.painter(),
                                     u_rect.center(),
                                     14.0,
                                     if undo_enabled {
-                                        palette.text_primary
+                                        floating_palette.text_primary
                                     } else {
-                                        palette.text_muted
+                                        floating_palette.text_muted
                                     },
                                     Icon::Undo,
                                 );
@@ -1145,7 +1154,9 @@ impl RustNotesApp {
                                 self.perform_undo(nb_idx);
                             }
 
-                            ui.separator();
+                            if !floating_low_alpha {
+                                ui.separator();
+                            }
 
                             let can_redo_stroke = self.canvas_state.can_redo(&current_page_id)
                                 || self.canvas_state.last_redo_page_id().is_some();
@@ -1164,21 +1175,24 @@ impl RustNotesApp {
                                 },
                             );
                             if ui.is_rect_visible(r_rect) {
-                                if redo_enabled && r_resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        r_rect,
-                                        RADIUS_MD,
-                                        palette.btn_neutral_hover,
-                                    );
+                                let r_fill = if redo_enabled && r_resp.hovered() {
+                                    Some(floating_palette.btn_neutral_hover)
+                                } else if floating_low_alpha {
+                                    Some(floating_palette.btn_neutral_bg)
+                                } else {
+                                    None
+                                };
+                                if let Some(fill) = r_fill {
+                                    ui.painter().rect_filled(r_rect, RADIUS_MD, fill);
                                 }
                                 icons::paint_icon(
                                     ui.painter(),
                                     r_rect.center(),
                                     14.0,
                                     if redo_enabled {
-                                        palette.text_primary
+                                        floating_palette.text_primary
                                     } else {
-                                        palette.text_muted
+                                        floating_palette.text_muted
                                     },
                                     Icon::Redo,
                                 );
@@ -1210,21 +1224,24 @@ impl RustNotesApp {
                                 },
                             );
                             if ui.is_rect_visible(p_rect) {
-                                if has_prev && p_resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        p_rect,
-                                        RADIUS_MD,
-                                        palette.btn_neutral_hover,
-                                    );
+                                let p_fill = if has_prev && p_resp.hovered() {
+                                    Some(floating_palette.btn_neutral_hover)
+                                } else if floating_low_alpha {
+                                    Some(floating_palette.btn_neutral_bg)
+                                } else {
+                                    None
+                                };
+                                if let Some(fill) = p_fill {
+                                    ui.painter().rect_filled(p_rect, RADIUS_MD, fill);
                                 }
                                 icons::paint_icon(
                                     ui.painter(),
                                     p_rect.center(),
                                     13.0,
                                     if has_prev {
-                                        palette.text_primary
+                                        floating_palette.text_primary
                                     } else {
-                                        palette.text_muted
+                                        floating_palette.text_muted
                                     },
                                     Icon::ChevronLeft,
                                 );
@@ -1242,13 +1259,37 @@ impl RustNotesApp {
                                 let prev_idx = self.current_page_index - 1;
                                 self.navigate_to_page(nb_idx, prev_idx);
                             }
-                            ui.label(
-                                theme::ui_mono(
-                                    format!("{}/{}", self.current_page_index + 1, page_count),
-                                    TYPE_META,
-                                )
-                                .color(palette.text_primary),
-                            );
+                            let page_label =
+                                format!("{}/{}", self.current_page_index + 1, page_count);
+                            if floating_low_alpha {
+                                let pg_font = egui::FontId::monospace(TYPE_META);
+                                let pg_galley = ui.painter().layout_no_wrap(
+                                    page_label.clone(),
+                                    pg_font.clone(),
+                                    floating_palette.text_primary,
+                                );
+                                let (pg_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new((pg_galley.size().x + 12.0).max(32.0), 26.0),
+                                    Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    pg_rect,
+                                    RADIUS_MD,
+                                    floating_palette.btn_neutral_bg,
+                                );
+                                ui.painter().text(
+                                    pg_rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    page_label,
+                                    pg_font,
+                                    floating_palette.text_primary,
+                                );
+                            } else {
+                                ui.label(
+                                    theme::ui_mono(page_label, TYPE_META)
+                                        .color(floating_palette.text_primary),
+                                );
+                            }
                             let has_next = self.current_page_index + 1 < page_count;
                             let (n_rect, n_resp) = ui.allocate_exact_size(
                                 Vec2::new(22.0, 26.0),
@@ -1259,21 +1300,24 @@ impl RustNotesApp {
                                 },
                             );
                             if ui.is_rect_visible(n_rect) {
-                                if has_next && n_resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        n_rect,
-                                        RADIUS_MD,
-                                        palette.btn_neutral_hover,
-                                    );
+                                let n_fill = if has_next && n_resp.hovered() {
+                                    Some(floating_palette.btn_neutral_hover)
+                                } else if floating_low_alpha {
+                                    Some(floating_palette.btn_neutral_bg)
+                                } else {
+                                    None
+                                };
+                                if let Some(fill) = n_fill {
+                                    ui.painter().rect_filled(n_rect, RADIUS_MD, fill);
                                 }
                                 icons::paint_icon(
                                     ui.painter(),
                                     n_rect.center(),
                                     13.0,
                                     if has_next {
-                                        palette.text_primary
+                                        floating_palette.text_primary
                                     } else {
-                                        palette.text_muted
+                                        floating_palette.text_muted
                                     },
                                     Icon::ChevronRight,
                                 );
@@ -1314,25 +1358,26 @@ impl RustNotesApp {
                             let (z_rect, z_resp) =
                                 ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::click());
                             if ui.is_rect_visible(z_rect) {
-                                if self.show_zoom_slider_expanded || z_resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        z_rect,
-                                        RADIUS_MD,
-                                        if self.show_zoom_slider_expanded {
-                                            palette.accent_soft_bg
-                                        } else {
-                                            palette.btn_neutral_hover
-                                        },
-                                    );
+                                let z_fill = if self.show_zoom_slider_expanded {
+                                    Some(floating_palette.accent_soft_bg)
+                                } else if z_resp.hovered() {
+                                    Some(floating_palette.btn_neutral_hover)
+                                } else if floating_low_alpha {
+                                    Some(floating_palette.btn_neutral_bg)
+                                } else {
+                                    None
+                                };
+                                if let Some(fill) = z_fill {
+                                    ui.painter().rect_filled(z_rect, RADIUS_MD, fill);
                                 }
                                 icons::paint_icon(
                                     ui.painter(),
                                     z_rect.center(),
                                     14.0,
                                     if self.show_zoom_slider_expanded {
-                                        palette.accent_text
+                                        floating_palette.accent_text
                                     } else {
-                                        palette.text_primary
+                                        floating_palette.text_primary
                                     },
                                     Icon::ZoomIn,
                                 );
@@ -1359,11 +1404,13 @@ impl RustNotesApp {
                             }
 
                             if expand_t > 0.05 {
-                                ui.separator();
+                                if !floating_low_alpha {
+                                    ui.separator();
+                                }
 
                                 if icons::icon_button(
                                     ui,
-                                    &palette,
+                                    &floating_palette,
                                     Icon::Minus,
                                     false,
                                     Vec2::splat(24.0),
@@ -1379,27 +1426,36 @@ impl RustNotesApp {
 
                                 ui.spacing_mut().slider_width = (92.0 * expand_t).max(16.0);
                                 let mut slider_zoom = self.canvas_state.zoom;
-                                if ui
-                                    .add(
-                                        egui::Slider::new(
-                                            &mut slider_zoom,
-                                            crate::canvas::CanvasState::MIN_ZOOM
-                                                ..=crate::canvas::CanvasState::MAX_ZOOM,
+                                let slider_changed = ui
+                                    .scope(|ui| {
+                                        let v = ui.visuals_mut();
+                                        v.widgets.inactive.bg_fill =
+                                            floating_palette.btn_neutral_bg;
+                                        v.widgets.hovered.bg_fill =
+                                            floating_palette.btn_neutral_hover;
+                                        v.selection.bg_fill = floating_palette.accent;
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut slider_zoom,
+                                                crate::canvas::CanvasState::MIN_ZOOM
+                                                    ..=crate::canvas::CanvasState::MAX_ZOOM,
+                                            )
+                                            .show_value(false),
                                         )
-                                        .show_value(false),
-                                    )
-                                    .on_hover_text(lang.tr(
-                                        "Geser untuk mengatur tingkat zoom kanvas",
-                                        "Drag to adjust canvas zoom level",
-                                    ))
-                                    .changed()
-                                {
+                                        .on_hover_text(lang.tr(
+                                            "Geser untuk mengatur tingkat zoom kanvas",
+                                            "Drag to adjust canvas zoom level",
+                                        ))
+                                        .changed()
+                                    })
+                                    .inner;
+                                if slider_changed {
                                     self.apply_zoom_anchored(nb_idx, slider_zoom, None);
                                 }
 
                                 if icons::icon_button(
                                     ui,
-                                    &palette,
+                                    &floating_palette,
                                     Icon::Plus,
                                     false,
                                     Vec2::splat(24.0),
@@ -1413,13 +1469,21 @@ impl RustNotesApp {
                                     self.apply_zoom_anchored(nb_idx, z, None);
                                 }
 
-                                ui.separator();
+                                if !floating_low_alpha {
+                                    ui.separator();
+                                }
 
                                 let reset_btn = Button::new(
                                     theme::ui_mono(format!("{zoom_pct}%"), TYPE_META)
-                                        .color(palette.text_primary),
+                                        .color(floating_palette.text_primary),
                                 )
-                                .fill(Color32::TRANSPARENT)
+                                .fill(if floating_low_alpha {
+                                    floating_palette.btn_neutral_bg
+                                } else {
+                                    Color32::TRANSPARENT
+                                })
+                                .stroke(Stroke::NONE)
+                                .corner_radius(RADIUS_MD)
                                 .min_size(Vec2::new(40.0, 24.0));
                                 if ui
                                     .add(reset_btn)
@@ -1782,5 +1846,35 @@ mod tests {
             Some(egui::LayerId::new(egui::Order::Middle, navbar_id)),
             "Floating editor navbar must render above canvas on Order::Middle"
         );
+    }
+
+    #[test]
+    fn test_floating_controls_render_with_transparent_and_custom_accent() {
+        let ctx = egui::Context::default();
+        let mut app = test_app_with_single_page();
+        app.settings.floating_tool_bar_visible = true;
+        app.show_zoom_slider_expanded = true;
+        app.settings.editor_floating_accent_enabled = true;
+
+        for color in [
+            Color32::TRANSPARENT,
+            Color32::from_rgba_unmultiplied(34, 62, 98, 254),
+            Color32::from_rgb(31, 74, 62),
+        ] {
+            app.settings.editor_floating_accent_color = crate::model::ColorData::from(color);
+            step_editor(&mut app, &ctx, vec![]);
+            step_editor(&mut app, &ctx, vec![]);
+
+            for id_str in [
+                "rustnotes_floating_tool_bar",
+                "goodnotes_floating_undo_pill",
+                "goodnotes_floating_zoom_pill",
+            ] {
+                assert!(
+                    ctx.memory(|m| m.area_rect(egui::Id::new(id_str))).is_some(),
+                    "Floating control '{id_str}' must render cleanly with accent {color:?}"
+                );
+            }
+        }
     }
 }

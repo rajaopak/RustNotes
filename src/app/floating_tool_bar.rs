@@ -167,7 +167,13 @@ impl RustNotesApp {
             estimated_size,
             self.show_zoom_slider_expanded,
         );
-        let pal = UiPalette::from_ctx(ctx, self.settings.theme_mode);
+        let base_pal = UiPalette::from_ctx(ctx, self.settings.theme_mode);
+        let pal = UiPalette::for_editor_surface(
+            &base_pal,
+            self.settings.editor_floating_accent_enabled,
+            self.settings.editor_floating_accent_color.to_color32(),
+        );
+        let low_alpha = pal.is_low_alpha_surface();
         let lang = self.settings.language;
 
         let area_resp = egui::Area::new(egui::Id::new("rustnotes_floating_tool_bar"))
@@ -179,7 +185,7 @@ impl RustNotesApp {
                     .fill(pal.bg_elevated)
                     .stroke(Stroke::NONE)
                     .corner_radius(RADIUS_LG)
-                    .shadow(pal.floating_shadow())
+                    .shadow(base_pal.floating_shadow_scaled(pal.bg_elevated))
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(SPACE_XS);
@@ -202,6 +208,8 @@ impl RustNotesApp {
                                 RADIUS_SM,
                                 if grip_resp.hovered() || self.dragging_floating_tool_bar {
                                     pal.btn_neutral_hover
+                                } else if low_alpha {
+                                    pal.btn_neutral_bg
                                 } else {
                                     Color32::TRANSPARENT
                                 },
@@ -209,6 +217,8 @@ impl RustNotesApp {
                             let grip_color =
                                 if grip_resp.hovered() || self.dragging_floating_tool_bar {
                                     pal.text_primary
+                                } else if low_alpha {
+                                    pal.text_secondary
                                 } else {
                                     pal.text_muted
                                 };
@@ -229,15 +239,21 @@ impl RustNotesApp {
                                 "Drag to any of the 4 canvas edges",
                             ));
 
-                            ui.separator();
+                            if !low_alpha {
+                                ui.separator();
+                            }
 
                             // 2. Pengaturan cepat kontekstual sesuai tool yang sedang aktif
                             self.render_floating_bar_tool_controls(ui, nb_idx, is_horiz, &pal);
 
-                            ui.separator();
+                            if !low_alpha {
+                                ui.separator();
+                            }
 
                             // 3. Kontrol tata letak 4-sisi, akses setting lengkap, dan sembunyikan bar
-                            self.render_floating_bar_management_controls(ui, is_horiz, &pal);
+                            self.render_floating_bar_management_controls(
+                                ui, is_horiz, &pal, &base_pal,
+                            );
                         };
 
                         if is_horiz {
@@ -359,6 +375,7 @@ impl RustNotesApp {
         ui: &mut egui::Ui,
         _is_horiz: bool,
         pal: &UiPalette,
+        base_pal: &UiPalette,
     ) {
         let lang = self.settings.language;
         let dock_popup_id = ui.make_persistent_id("floating_bar_dock_popup");
@@ -386,7 +403,7 @@ impl RustNotesApp {
                         lang.tr("Posisi Bilah", "Dock Position"),
                         TYPE_META,
                     )
-                    .color(pal.text_muted),
+                    .color(base_pal.text_muted),
                 );
                 for dock in FloatingToolBarDock::ALL {
                     let icon = match dock {
@@ -396,7 +413,7 @@ impl RustNotesApp {
                         FloatingToolBarDock::Right => Icon::ArrowRight,
                     };
                     let is_sel = self.settings.floating_tool_bar_dock == dock;
-                    if icons::icon_text_button(ui, pal, icon, dock.label(lang), is_sel, 138.0)
+                    if icons::icon_text_button(ui, base_pal, icon, dock.label(lang), is_sel, 138.0)
                         .clicked()
                     {
                         self.settings.floating_tool_bar_dock = dock;
@@ -1055,6 +1072,7 @@ impl RustNotesApp {
         mut on_select: impl FnMut(&mut Self, Color32),
     ) {
         let mut draw_row = |ui: &mut egui::Ui, slice: &[Color32]| {
+            let low_alpha = pal.is_low_alpha_surface();
             for &c in slice {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::click());
                 let is_sel = active_color == c;
@@ -1063,7 +1081,11 @@ impl RustNotesApp {
                 } else {
                     Stroke::new(1.0_f32, pal.border_strong)
                 };
-                ui.painter_at(rect).circle(rect.center(), 7.5, c, stroke);
+                let p = ui.painter_at(rect);
+                if low_alpha {
+                    p.circle_filled(rect.center(), 9.0, pal.btn_neutral_bg);
+                }
+                p.circle(rect.center(), if low_alpha { 6.5 } else { 7.5 }, c, stroke);
                 if resp.clicked() {
                     on_select(self, c);
                 }
