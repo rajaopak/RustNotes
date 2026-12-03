@@ -551,3 +551,67 @@ fn test_lasso_encloses_single_point_stroke_dot() {
     assert!(!object_contained_in_lasso(&dot, &tight_lasso));
     assert!(object_in_lasso(&dot, &tight_lasso));
 }
+
+#[test]
+fn test_latex_3d_surface_and_shapes_render_with_zero_miter_spikes_at_small_scales() {
+    use eframe::egui::{Color32, Rect, Vec2};
+    let ctx = eframe::egui::Context::default();
+    let origin = Pos2::new(200.0, 200.0);
+    let latex_cases = [
+        (
+            "3d_surface",
+            r"\begin{tikzpicture}\begin{axis}[xlabel=$x$,ylabel=$y$,zlabel=$z$]\addplot3[surf,samples=20,domain=-1:1]{exp(-4*(x^2+y^2))}; \end{axis}\end{tikzpicture}",
+        ),
+        (
+            "2d_tikz_shapes_arrows",
+            r"\begin{tikzpicture}\filldraw[blue!20,draw=blue] (0,0) -- (2,0) -- (1,0.15) -- cycle;\filldraw[red!20] (3,1) circle (0.6);\draw[->,thick] (0,0) -- (2,0);\end{tikzpicture}",
+        ),
+    ];
+
+    for (name, latex) in latex_cases {
+        let layout = MathLayout::compute_from_str(latex, 20.0);
+        for scale in [0.25_f32, 0.40_f32, 0.65_f32, 1.0_f32] {
+            let raw = eframe::egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1200.0))),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                eframe::egui::CentralPanel::default()
+                    .frame(eframe::egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        layout.render(ui.painter(), origin, scale, 0.0, Color32::BLACK);
+                    });
+            });
+            let expected_bounds = Rect::from_min_size(
+                origin,
+                Vec2::new(layout.width * scale, layout.height * scale),
+            )
+            .expand(24.0);
+
+            let prims = ctx.tessellate(out.shapes, 1.0);
+            let mut mesh_count = 0usize;
+            for clipped in prims {
+                if let eframe::egui::epaint::Primitive::Mesh(mesh) = clipped.primitive {
+                    mesh_count += 1;
+                    for v in &mesh.vertices {
+                        assert!(
+                            v.pos.x.is_finite() && v.pos.y.is_finite(),
+                            "{name} at scale {scale} produced non-finite vertex {:?}",
+                            v.pos
+                        );
+                        assert!(
+                            expected_bounds.contains(v.pos),
+                            "{name} at scale {scale} emitted spike vertex {:?} outside bounds {:?}",
+                            v.pos,
+                            expected_bounds
+                        );
+                    }
+                }
+            }
+            assert!(
+                mesh_count > 0,
+                "{name} at scale {scale} should produce tessellated mesh primitives"
+            );
+        }
+    }
+}
