@@ -7152,8 +7152,8 @@ fn test_texture_cache_byte_budget_lru_and_release_editor_caches() {
     let mut state = CanvasState::default();
     let ctx = egui::Context::default();
 
-    // 2048 x 2048 RGBA8 = 16 MB per texture
-    let big_img = egui::ColorImage::new([2048, 2048], Color32::WHITE);
+    // 2048 x 1024 RGBA8 = 8 MB per texture (batas baru 16 MB)
+    let big_img = egui::ColorImage::new([2048, 1024], Color32::WHITE);
     let h1 = ctx.load_texture("big1", big_img.clone(), Default::default());
     let h2 = ctx.load_texture("big2", big_img.clone(), Default::default());
     let h3 = ctx.load_texture("big3", big_img, Default::default());
@@ -7161,9 +7161,9 @@ fn test_texture_cache_byte_budget_lru_and_release_editor_caches() {
     state.insert_texture_entry("nb", "a1", h1);
     state.insert_texture_entry("nb", "a2", h2);
     assert_eq!(state.texture_cache.len(), 2);
-    assert_eq!(state.texture_cache_bytes, 32 * 1024 * 1024);
+    assert_eq!(state.texture_cache_bytes, 16 * 1024 * 1024);
 
-    // Memasukkan tekstur ke-3 (16 MB) harus menggusur a1 (LRU) agar tetap <= 32 MB
+    // Memasukkan tekstur ke-3 (8 MB) harus menggusur a1 (LRU) agar tetap <= 16 MB
     state.insert_texture_entry("nb", "a3", h3);
     assert!(
         state.texture_cache_bytes <= CanvasState::MAX_TEXTURE_CACHE_BYTES,
@@ -7432,4 +7432,115 @@ fn test_lasso_selection_at_min_zoom_40_percent_and_narrow_page_never_panics() {
     run_case(Vec2::new(1280.0, 800.0), (595.0, 842.0));
     // 2. Halaman kustom sangat sempit (160x240 -> 64x96 px di 40% zoom) dan jendela kecil (320x240)
     run_case(Vec2::new(320.0, 240.0), (160.0, 240.0));
+}
+
+#[test]
+fn test_quantize_canvas_font_size_clamps_extreme_zoom_and_buckets() {
+    use crate::model::quantize_canvas_font_size;
+    assert_eq!(quantize_canvas_font_size(3.0), 6.0);
+    assert_eq!(quantize_canvas_font_size(400.0), 96.0);
+    assert_eq!(quantize_canvas_font_size(f32::NAN), 14.0);
+    assert_eq!(quantize_canvas_font_size(14.23), 14.0);
+    assert_eq!(quantize_canvas_font_size(14.28), 14.5);
+    assert_eq!(quantize_canvas_font_size(61.0), 62.0);
+}
+
+#[test]
+fn test_undo_structural_sharing_reuses_unchanged_object_arcs() {
+    let mut state = CanvasState::default();
+    let obj_unchanged = DrawObject::Shape {
+        id: "shape-keep".to_string(),
+        shape_type: ShapeKind::Rectangle,
+        x: 10.0,
+        y: 10.0,
+        width: 40.0,
+        height: 40.0,
+        color: ColorData::from(Color32::BLACK),
+        stroke_width: 2.0,
+        fill: None,
+        rotation: 0.0,
+        corner_radius: 0.0,
+        label: None,
+        locked: false,
+        curve_points: Vec::new(),
+    };
+    let obj_edit_v1 = DrawObject::Shape {
+        id: "shape-edit".to_string(),
+        shape_type: ShapeKind::Ellipse,
+        x: 80.0,
+        y: 80.0,
+        width: 30.0,
+        height: 30.0,
+        color: ColorData::from(Color32::RED),
+        stroke_width: 2.0,
+        fill: None,
+        rotation: 0.0,
+        corner_radius: 0.0,
+        label: None,
+        locked: false,
+        curve_points: Vec::new(),
+    };
+    let mut obj_edit_v2 = obj_edit_v1.clone();
+    if let DrawObject::Shape { x, .. } = &mut obj_edit_v2 {
+        *x = 120.0;
+    }
+
+    state.push_undo("p1", &[obj_unchanged.clone(), obj_edit_v1]);
+    state.push_undo("p1", &[obj_unchanged, obj_edit_v2]);
+
+    let stack = state.undo_stacks.get("p1").unwrap();
+    assert_eq!(stack.len(), 2);
+    assert!(
+        std::sync::Arc::ptr_eq(&stack[0][0], &stack[1][0]),
+        "Unchanged objects across undo snapshots must share the same Arc allocation"
+    );
+    assert!(
+        !std::sync::Arc::ptr_eq(&stack[0][1], &stack[1][1]),
+        "Mutated object must allocate a new Arc snapshot"
+    );
+}
+
+#[test]
+fn test_sidebar_thumb_cache_byte_budget_and_release() {
+    let mut state = CanvasState::default();
+    let ctx = egui::Context::default();
+    // 1024 x 512 RGBA8 = 2 MB per dummy thumb -> MAX_SIDEBAR_THUMB_BYTES = 4 MB
+    let img = egui::ColorImage::new([1024, 512], Color32::WHITE);
+    for i in 0..4 {
+        let h = ctx.load_texture(format!("sb_{i}"), img.clone(), Default::default());
+        state.insert_sidebar_thumb_entry("nb", &format!("a_{i}"), h);
+    }
+    assert!(state.sidebar_thumb_bytes <= CanvasState::MAX_SIDEBAR_THUMB_BYTES);
+    assert!(state.get_sidebar_thumb("nb", "a_0").is_none());
+    assert!(state.get_sidebar_thumb("nb", "a_3").is_some());
+
+    state.release_editor_caches();
+    assert!(state.sidebar_thumb_cache.is_empty());
+    assert_eq!(state.sidebar_thumb_bytes, 0);
+}
+
+#[test]
+fn test_insert_mesh_cached_enforces_byte_budget() {
+    let mut state = CanvasState::default();
+    let mut big_mesh = egui::Mesh::default();
+    big_mesh.vertices.resize(
+        100_000,
+        egui::epaint::Vertex {
+            pos: Pos2::ZERO,
+            uv: Pos2::ZERO,
+            color: Color32::BLACK,
+        },
+    );
+    // Vertex size ~20 bytes -> 100k vertices ~2 MB per mesh
+    for i in 0..5 {
+        state.insert_mesh_cached((format!("obj_{i}"), 1), big_mesh.clone());
+    }
+    assert!(
+        state.mesh_cache_bytes <= CanvasState::MAX_MESH_CACHE_BYTES,
+        "mesh_cache_bytes={} exceeded limit",
+        state.mesh_cache_bytes
+    );
+    state.clear_mesh_cache();
+    assert!(state.mesh_cache.is_empty());
+    assert_eq!(state.mesh_cache_bytes, 0);
 }

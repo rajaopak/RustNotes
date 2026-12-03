@@ -26,9 +26,9 @@ pub struct CanvasState {
     pub pan_offset: Vec2,
     pub smoothing_steps: usize,
 
-    // Undo / Redo stacks: page_id -> Vec<Arc<Vec<DrawObject>>> (Snapshot structural sharing)
-    pub undo_stacks: HashMap<String, Vec<Arc<Vec<DrawObject>>>>,
-    pub redo_stacks: HashMap<String, Vec<Arc<Vec<DrawObject>>>>,
+    // Undo / Redo stacks: page_id -> Vec<Vec<Arc<DrawObject>>> (Structural sharing per-objek)
+    pub undo_stacks: HashMap<String, Vec<Vec<Arc<DrawObject>>>>,
+    pub redo_stacks: HashMap<String, Vec<Vec<Arc<DrawObject>>>>,
     pub undo_page_order: Vec<String>,
     pub redo_page_order: Vec<String>,
 
@@ -70,16 +70,20 @@ pub struct CanvasState {
     pub laser_color: Color32,
     pub laser_color_mode: crate::model::LaserColorMode,
 
-    // Performance optimizations: Mesh caching, Highlighter Layer caching & Spatial Index
+    // Performance optimizations: Mesh caching (beranggaran memori), Highlighter Layer caching & Spatial Index
     pub mesh_cache: HashMap<(String, u32), Mesh>,
+    pub mesh_cache_bytes: usize,
     pub highlighter_cache: HighlighterLayerCache,
     pub spatial_grid: SpatialGrid,
     pub spatial_grid_page_id: Option<String>,
 
-    // Fase 3: Texture cache (beranggaran memori LRU) & Active notebook ID for asset lookup
+    // Fase 3: Texture cache & sidebar thumbnail cache (beranggaran memori LRU) & Active notebook ID
     pub texture_cache: HashMap<(String, String), TextureCacheEntry>,
     pub texture_cache_bytes: usize,
     pub texture_cache_tick: u64,
+    pub sidebar_thumb_cache: HashMap<(String, String), TextureCacheEntry>,
+    pub sidebar_thumb_bytes: usize,
+    pub sidebar_thumb_tick: u64,
     pub failed_texture_loads: HashSet<(String, String)>,
     pub active_notebook_id: Option<String>,
 
@@ -207,12 +211,16 @@ impl Default for CanvasState {
             laser_color: crate::model::default_laser_color().to_color32(),
             laser_color_mode: crate::model::LaserColorMode::Solid,
             mesh_cache: HashMap::new(),
+            mesh_cache_bytes: 0,
             highlighter_cache: HighlighterLayerCache::new(),
             spatial_grid: SpatialGrid::new(100.0),
             spatial_grid_page_id: None,
             texture_cache: HashMap::new(),
             texture_cache_bytes: 0,
             texture_cache_tick: 0,
+            sidebar_thumb_cache: HashMap::new(),
+            sidebar_thumb_bytes: 0,
+            sidebar_thumb_tick: 0,
             failed_texture_loads: HashSet::new(),
             active_notebook_id: None,
             object_clipboard: Vec::new(),
@@ -272,8 +280,14 @@ impl CanvasState {
     pub const MAX_UNDO_PAGES: usize = 4;
     pub const MIN_ZOOM: f32 = 0.4;
     pub const MAX_ZOOM: f32 = 10.0;
-    pub const MAX_TEXTURE_CACHE_BYTES: usize = 32 * 1024 * 1024;
-    pub const MAX_TEXTURE_CACHE_ENTRIES: usize = 48;
+    pub const MAX_TEXTURE_CACHE_BYTES: usize = 16 * 1024 * 1024;
+    pub const MAX_TEXTURE_CACHE_ENTRIES: usize = 32;
+    pub const MAX_CANVAS_TEXTURE_SIDE: u32 = 1600;
+    pub const MAX_SIDEBAR_THUMB_BYTES: usize = 4 * 1024 * 1024;
+    pub const MAX_SIDEBAR_THUMB_ENTRIES: usize = 48;
+    pub const MAX_SIDEBAR_THUMB_SIDE: u32 = 220;
+    pub const MAX_MESH_CACHE_BYTES: usize = 6 * 1024 * 1024;
+    pub const MAX_MESH_CACHE_ENTRIES: usize = 300;
     pub const MAX_FAILED_TEXTURE_LOADS: usize = 128;
 
     #[inline]
@@ -368,6 +382,18 @@ impl CanvasState {
             }
         });
         self.texture_cache_bytes = self.texture_cache_bytes.saturating_sub(removed_bytes);
+
+        let mut removed_thumb_bytes = 0usize;
+        self.sidebar_thumb_cache.retain(|(nid, _), entry| {
+            if nid == notebook_id {
+                removed_thumb_bytes = removed_thumb_bytes.saturating_add(entry.bytes);
+                false
+            } else {
+                true
+            }
+        });
+        self.sidebar_thumb_bytes = self.sidebar_thumb_bytes.saturating_sub(removed_thumb_bytes);
+
         self.failed_texture_loads
             .retain(|(nid, _)| nid != notebook_id);
     }
@@ -375,10 +401,14 @@ impl CanvasState {
     pub fn release_editor_caches(&mut self) {
         self.mesh_cache.clear();
         self.mesh_cache.shrink_to_fit();
+        self.mesh_cache_bytes = 0;
         self.highlighter_cache.clear();
         self.texture_cache.clear();
         self.texture_cache.shrink_to_fit();
         self.texture_cache_bytes = 0;
+        self.sidebar_thumb_cache.clear();
+        self.sidebar_thumb_cache.shrink_to_fit();
+        self.sidebar_thumb_bytes = 0;
         self.failed_texture_loads.clear();
         self.spatial_grid = SpatialGrid::new(100.0);
         self.spatial_grid_page_id = None;
@@ -429,27 +459,151 @@ impl CanvasState {
             notebook_id,
             asset_id,
         ) {
-            Ok(bytes) => match image::load_from_memory(&bytes) {
-                Ok(dyn_img) => {
-                    let rgba = dyn_img.to_rgba8();
-                    let size = [rgba.width() as usize, rgba.height() as usize];
-                    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                    let handle = ctx.load_texture(
-                        format!("{notebook_id}:{asset_id}"),
-                        color_image,
-                        Default::default(),
-                    );
-                    self.insert_texture_entry(notebook_id, asset_id, handle);
+            Ok(bytes) => {
+                let decoded = image::load_from_memory(&bytes);
+                drop(bytes);
+                match decoded {
+                    Ok(dyn_img) => {
+                        let w = dyn_img.width();
+                        let h = dyn_img.height();
+                        let scaled = if w.max(h) > Self::MAX_CANVAS_TEXTURE_SIDE {
+                            dyn_img.resize(
+                                Self::MAX_CANVAS_TEXTURE_SIDE,
+                                Self::MAX_CANVAS_TEXTURE_SIDE,
+                                image::imageops::FilterType::Triangle,
+                            )
+                        } else {
+                            dyn_img
+                        };
+                        let rgba = scaled.into_rgba8();
+                        let size = [rgba.width() as usize, rgba.height() as usize];
+                        let color_image =
+                            egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                        drop(rgba);
+                        let handle = ctx.load_texture(
+                            format!("{notebook_id}:{asset_id}"),
+                            color_image,
+                            Default::default(),
+                        );
+                        self.insert_texture_entry(notebook_id, asset_id, handle);
+                    }
+                    Err(_) => {
+                        self.record_failed_texture_load(key.clone());
+                    }
                 }
-                Err(_) => {
-                    self.record_failed_texture_load(key.clone());
-                }
-            },
+            }
             Err(_) => {
                 self.record_failed_texture_load(key.clone());
             }
         }
         self.texture_cache.get(&key).map(|e| &e.handle)
+    }
+
+    pub fn insert_sidebar_thumb_entry(
+        &mut self,
+        notebook_id: &str,
+        asset_id: &str,
+        handle: TextureHandle,
+    ) {
+        let [w, h] = handle.size();
+        let bytes = w.saturating_mul(h).saturating_mul(4);
+        let key = (notebook_id.to_string(), asset_id.to_string());
+        if let Some(prev) = self.sidebar_thumb_cache.remove(&key) {
+            self.sidebar_thumb_bytes = self.sidebar_thumb_bytes.saturating_sub(prev.bytes);
+        }
+        while !self.sidebar_thumb_cache.is_empty()
+            && (self.sidebar_thumb_cache.len() >= Self::MAX_SIDEBAR_THUMB_ENTRIES
+                || self.sidebar_thumb_bytes.saturating_add(bytes) > Self::MAX_SIDEBAR_THUMB_BYTES)
+        {
+            if let Some(oldest_key) = self
+                .sidebar_thumb_cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone())
+            {
+                if let Some(removed) = self.sidebar_thumb_cache.remove(&oldest_key) {
+                    self.sidebar_thumb_bytes =
+                        self.sidebar_thumb_bytes.saturating_sub(removed.bytes);
+                }
+            } else {
+                break;
+            }
+        }
+        self.sidebar_thumb_tick = self.sidebar_thumb_tick.wrapping_add(1);
+        self.sidebar_thumb_cache.insert(
+            key,
+            TextureCacheEntry {
+                handle,
+                bytes,
+                last_used: self.sidebar_thumb_tick,
+            },
+        );
+        self.sidebar_thumb_bytes = self.sidebar_thumb_bytes.saturating_add(bytes);
+    }
+
+    pub fn get_sidebar_thumb(&self, notebook_id: &str, asset_id: &str) -> Option<&TextureHandle> {
+        let key = (notebook_id.to_string(), asset_id.to_string());
+        self.sidebar_thumb_cache.get(&key).map(|e| &e.handle)
+    }
+
+    /// Memuat thumbnail ringan (maks 220 px) untuk panel sidebar dengan kuota pemuatan per frame
+    /// agar scrolling daftar halaman tidak mengonsumsi puluhan megabyte RAM tekstur penuh.
+    pub fn get_or_load_sidebar_thumb_throttled(
+        &mut self,
+        ctx: &egui::Context,
+        notebook_id: &str,
+        asset_id: &str,
+        budget_remaining: &mut usize,
+    ) -> Option<&TextureHandle> {
+        let key = (notebook_id.to_string(), asset_id.to_string());
+        if self.failed_texture_loads.contains(&key) {
+            return None;
+        }
+        if let Some(entry) = self.sidebar_thumb_cache.get_mut(&key) {
+            self.sidebar_thumb_tick = self.sidebar_thumb_tick.wrapping_add(1);
+            entry.last_used = self.sidebar_thumb_tick;
+            return self.sidebar_thumb_cache.get(&key).map(|e| &e.handle);
+        }
+        if *budget_remaining == 0 {
+            ctx.request_repaint();
+            return None;
+        }
+        *budget_remaining = budget_remaining.saturating_sub(1);
+
+        match crate::storage::load_asset_from_notebook(
+            &crate::storage::app_storage_dir(),
+            notebook_id,
+            asset_id,
+        ) {
+            Ok(bytes) => {
+                let decoded = image::load_from_memory(&bytes);
+                drop(bytes);
+                match decoded {
+                    Ok(dyn_img) => {
+                        let thumb = dyn_img
+                            .thumbnail(Self::MAX_SIDEBAR_THUMB_SIDE, Self::MAX_SIDEBAR_THUMB_SIDE);
+                        let rgba = thumb.into_rgba8();
+                        let size = [rgba.width() as usize, rgba.height() as usize];
+                        let color_image =
+                            egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                        drop(rgba);
+                        let handle = ctx.load_texture(
+                            format!("sb_thumb:{notebook_id}:{asset_id}"),
+                            color_image,
+                            Default::default(),
+                        );
+                        self.insert_sidebar_thumb_entry(notebook_id, asset_id, handle);
+                    }
+                    Err(_) => {
+                        self.record_failed_texture_load(key.clone());
+                    }
+                }
+            }
+            Err(_) => {
+                self.record_failed_texture_load(key.clone());
+            }
+        }
+        self.sidebar_thumb_cache.get(&key).map(|e| &e.handle)
     }
 
     pub fn get_texture(&self, asset_id: &str) -> Option<&TextureHandle> {
@@ -471,16 +625,81 @@ impl CanvasState {
         self.spatial_grid_page_id = Some(page_id.to_string());
     }
 
+    #[inline]
+    fn estimate_mesh_bytes(mesh: &Mesh) -> usize {
+        mesh.vertices
+            .len()
+            .saturating_mul(std::mem::size_of::<egui::epaint::Vertex>())
+            .saturating_add(
+                mesh.indices
+                    .len()
+                    .saturating_mul(std::mem::size_of::<u32>()),
+            )
+    }
+
+    pub fn insert_mesh_cached(&mut self, key: (String, u32), mesh: Mesh) {
+        if self.mesh_cache.is_empty() {
+            self.mesh_cache_bytes = 0;
+        }
+        if let Some(prev) = self.mesh_cache.remove(&key) {
+            self.mesh_cache_bytes = self
+                .mesh_cache_bytes
+                .saturating_sub(Self::estimate_mesh_bytes(&prev));
+        }
+        let bytes = Self::estimate_mesh_bytes(&mesh);
+        while !self.mesh_cache.is_empty()
+            && (self.mesh_cache.len() >= Self::MAX_MESH_CACHE_ENTRIES
+                || self.mesh_cache_bytes.saturating_add(bytes) > Self::MAX_MESH_CACHE_BYTES)
+        {
+            let batch: Vec<(String, u32)> = self.mesh_cache.keys().take(16).cloned().collect();
+            if batch.is_empty() {
+                break;
+            }
+            for old_key in batch {
+                if let Some(removed) = self.mesh_cache.remove(&old_key) {
+                    self.mesh_cache_bytes = self
+                        .mesh_cache_bytes
+                        .saturating_sub(Self::estimate_mesh_bytes(&removed));
+                }
+            }
+        }
+        self.mesh_cache.insert(key, mesh);
+        self.mesh_cache_bytes = self.mesh_cache_bytes.saturating_add(bytes);
+    }
+
+    pub fn clear_mesh_cache(&mut self) {
+        self.mesh_cache.clear();
+        self.mesh_cache_bytes = 0;
+    }
+
     pub fn invalidate_mesh_for_selection(&mut self) {
         if self.selected_ids.is_empty() {
             return;
         }
-        self.mesh_cache
-            .retain(|(k, _), _| !self.selected_ids.contains(k));
+        let selected = &self.selected_ids;
+        let mut removed_bytes = 0usize;
+        self.mesh_cache.retain(|(k, _), m| {
+            if selected.contains(k) {
+                removed_bytes = removed_bytes.saturating_add(Self::estimate_mesh_bytes(m));
+                false
+            } else {
+                true
+            }
+        });
+        self.mesh_cache_bytes = self.mesh_cache_bytes.saturating_sub(removed_bytes);
     }
 
     pub fn invalidate_mesh_for_id(&mut self, id: &str) {
-        self.mesh_cache.retain(|(k, _), _| k != id);
+        let mut removed_bytes = 0usize;
+        self.mesh_cache.retain(|(k, _), m| {
+            if k == id {
+                removed_bytes = removed_bytes.saturating_add(Self::estimate_mesh_bytes(m));
+                false
+            } else {
+                true
+            }
+        });
+        self.mesh_cache_bytes = self.mesh_cache_bytes.saturating_sub(removed_bytes);
     }
 
     // Fase 4: Clipboard & Selection helpers
@@ -958,14 +1177,46 @@ impl CanvasState {
         self.rebuild_spatial_grid(&page.id, &page.objects);
     }
 
+    fn make_shared_object_snapshot(
+        objects: &[DrawObject],
+        prev: Option<&[Arc<DrawObject>]>,
+    ) -> Vec<Arc<DrawObject>> {
+        let Some(prev_slice) = prev else {
+            return objects.iter().cloned().map(Arc::new).collect();
+        };
+        let prev_by_id: HashMap<&str, &Arc<DrawObject>> =
+            prev_slice.iter().map(|a| (a.id(), a)).collect();
+        objects
+            .iter()
+            .map(|obj| {
+                if let Some(&prev_arc) = prev_by_id.get(obj.id())
+                    && prev_arc.as_ref() == obj
+                {
+                    Arc::clone(prev_arc)
+                } else {
+                    Arc::new(obj.clone())
+                }
+            })
+            .collect()
+    }
+
+    #[inline]
+    fn snapshot_matches_objects(snapshot: &[Arc<DrawObject>], objects: &[DrawObject]) -> bool {
+        snapshot.len() == objects.len()
+            && snapshot
+                .iter()
+                .zip(objects.iter())
+                .all(|(a, b)| a.as_ref() == b)
+    }
+
     pub fn push_undo(&mut self, page_id: &str, objects: &[DrawObject]) {
         let stack = self.undo_stacks.entry(page_id.to_string()).or_default();
         if let Some(top) = stack.last()
-            && top.as_slice() == objects
+            && Self::snapshot_matches_objects(top, objects)
         {
             return;
         }
-        let snapshot = Arc::new(objects.to_vec());
+        let snapshot = Self::make_shared_object_snapshot(objects, stack.last().map(Vec::as_slice));
         stack.push(snapshot);
         if stack.len() > Self::MAX_UNDO_DEPTH {
             stack.remove(0);
@@ -1000,7 +1251,7 @@ impl CanvasState {
     pub fn clean_redundant_top_undo(&mut self, page_id: &str, objects: &[DrawObject]) {
         if let Some(stack) = self.undo_stacks.get_mut(page_id)
             && let Some(top) = stack.last()
-            && top.as_slice() == objects
+            && Self::snapshot_matches_objects(top, objects)
         {
             stack.pop();
             if let Some(pos) = self.undo_page_order.iter().rposition(|id| id == page_id) {
@@ -1039,8 +1290,9 @@ impl CanvasState {
         if let Some(stack) = self.undo_stacks.get_mut(&page.id)
             && let Some(previous) = stack.pop()
         {
+            let prev_ref = stack.last().map(Vec::as_slice);
+            let current_snapshot = Self::make_shared_object_snapshot(&page.objects, prev_ref);
             let redo_stack = self.redo_stacks.entry(page.id.clone()).or_default();
-            let current_snapshot = Arc::new(page.objects.clone());
             redo_stack.push(current_snapshot);
             if redo_stack.len() > Self::MAX_UNDO_DEPTH {
                 redo_stack.remove(0);
@@ -1053,9 +1305,9 @@ impl CanvasState {
                 self.redo_page_order.remove(0);
             }
 
-            page.objects = Arc::unwrap_or_clone(previous);
+            page.objects = previous.into_iter().map(Arc::unwrap_or_clone).collect();
             self.selected_ids.clear();
-            self.mesh_cache.clear();
+            self.clear_mesh_cache();
             self.highlighter_cache.clear();
             self.rebuild_spatial_grid(&page.id, &page.objects);
         }
@@ -1066,7 +1318,10 @@ impl CanvasState {
             && let Some(next) = stack.pop()
         {
             let undo_stack = self.undo_stacks.entry(page.id.clone()).or_default();
-            let current_snapshot = Arc::new(page.objects.clone());
+            let current_snapshot = Self::make_shared_object_snapshot(
+                &page.objects,
+                undo_stack.last().map(Vec::as_slice),
+            );
             undo_stack.push(current_snapshot);
             if undo_stack.len() > Self::MAX_UNDO_DEPTH {
                 undo_stack.remove(0);
@@ -1079,9 +1334,9 @@ impl CanvasState {
                 self.undo_page_order.remove(0);
             }
 
-            page.objects = Arc::unwrap_or_clone(next);
+            page.objects = next.into_iter().map(Arc::unwrap_or_clone).collect();
             self.selected_ids.clear();
-            self.mesh_cache.clear();
+            self.clear_mesh_cache();
             self.highlighter_cache.clear();
             self.rebuild_spatial_grid(&page.id, &page.objects);
         }

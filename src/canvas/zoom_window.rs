@@ -87,7 +87,16 @@ pub fn render_zoom_window_canvas(
 
     let zw_origin_page = page_to_zw(Pos2::ZERO);
     let ppp = ui.ctx().pixels_per_point().max(1.0);
-    let zw_aa_bucket = (scale * ppp * 4.0).round().clamp(1.0, 65535.0) as u32;
+    let eff_zw = scale * ppp;
+    let zw_aa_bucket: u32 = if eff_zw < 0.75 {
+        1
+    } else if eff_zw < 1.5 {
+        2
+    } else if eff_zw < 3.0 {
+        4
+    } else {
+        8
+    };
     let zw_style_rev: u32 = ((state.smoothing_steps as u32) << 16) | zw_aa_bucket;
 
     for obj in &page.objects {
@@ -122,14 +131,7 @@ pub fn render_zoom_window_canvas(
                         aa_page,
                         |p| p,
                     );
-                    if state.mesh_cache.len() > 400 {
-                        let to_remove: Vec<_> =
-                            state.mesh_cache.keys().take(100).cloned().collect();
-                        for k in to_remove {
-                            state.mesh_cache.remove(&k);
-                        }
-                    }
-                    state.mesh_cache.insert(key.clone(), mesh);
+                    state.insert_mesh_cached(key.clone(), mesh);
                 }
                 if let Some(page_mesh) = state.mesh_cache.get(&key) {
                     painter.add(transform_page_mesh_to_screen(

@@ -87,7 +87,7 @@ impl eframe::App for RustNotesApp {
                     .find(|n| &n.id == nb_id)
                     .map(|n| n.title.clone());
                 if let Some(title) = nb_title {
-                    match self.save_notebook_entry_to_dir(nb_id) {
+                    match self.save_notebook_entry_to_dir_with_thumb(nb_id, false) {
                         Ok(()) => {
                             self.dirty_notebooks.remove(nb_id);
                             self.last_modified.remove(nb_id);

@@ -1280,7 +1280,10 @@ pub fn render_inline_text_editor(
                     let text_c = color.to_color32();
                     let halign = alignment.to_egui_align();
                     let is_italic = *italic;
-                    let font_id = egui::FontId::new(scaled_font, egui_family);
+                    let font_id = egui::FontId::new(
+                        crate::model::quantize_canvas_font_size(scaled_font),
+                        egui_family,
+                    );
                     let mut layouter = |ui: &egui::Ui, buf: &str, wrap_width: f32| {
                         let mut job = egui::text::LayoutJob {
                             halign,
@@ -1334,7 +1337,9 @@ pub fn render_inline_text_editor(
                     let p2 =
                         page_to_screen(Pos2::new(*x + *width, *y + *height)) - Vec2::new(8.0, 8.0);
                     let edit_rect = Rect::from_two_pos(p1, p2);
-                    let scaled_font = (*font_size * state.zoom).clamp(6.0, 100.0);
+                    let scaled_font = crate::model::quantize_canvas_font_size(
+                        (*font_size * state.zoom).clamp(6.0, 100.0),
+                    );
                     let (egui_family, _needs_faux_bold) = ui.fonts(|fonts| {
                         let registered = fonts.families();
                         font_family.resolve_egui_font_family(*bold, |fam| registered.contains(fam))
@@ -1351,7 +1356,10 @@ pub fn render_inline_text_editor(
                     let text_c = text_color.to_color32();
                     let halign = alignment.to_egui_align();
                     let is_italic = *italic;
-                    let font_id = egui::FontId::new(scaled_font, egui_family);
+                    let font_id = egui::FontId::new(
+                        crate::model::quantize_canvas_font_size(scaled_font),
+                        egui_family,
+                    );
                     let mut layouter = |ui: &egui::Ui, buf: &str, wrap_width: f32| {
                         let mut job = egui::text::LayoutJob {
                             halign,
@@ -1457,7 +1465,9 @@ pub fn render_inline_text_editor(
                             let te_id = egui::Id::new(("canvas_inline_shape_text", &edit_id));
                             let te = egui::TextEdit::multiline(&mut lbl.text)
                                 .id(te_id)
-                                .font(egui::FontId::proportional(scaled_font))
+                                .font(egui::FontId::proportional(
+                                    crate::model::quantize_canvas_font_size(scaled_font),
+                                ))
                                 .text_color(lbl.color.to_color32())
                                 .hint_text(state.language.tr("Teks label...", "Label text..."))
                                 .frame(false)

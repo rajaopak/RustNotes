@@ -622,6 +622,9 @@ impl RustNotesApp {
             self.active_notebook_id = None;
             self.unload_notebook(&nb_id);
             self.canvas_state.release_editor_caches();
+            if ctx.fonts(|f| f.font_image_size()[1]) >= 512 {
+                ctx.set_fonts(crate::model::build_app_font_definitions());
+            }
             return false;
         }
 

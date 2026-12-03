@@ -1614,3 +1614,46 @@ fn test_cover_thumbnail_save_and_load_preserves_orientation_and_320px_bound() {
         "Portrait page must yield height > width thumbnail"
     );
 }
+
+#[test]
+fn test_export_png_rotated_shape_uses_radians() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut page = Page::new(PageTemplate::Blank);
+    page.width = 200.0;
+    page.height = 200.0;
+    // Persegi panjang vertikal 20x120 di pusat (100,100), diputar PI/2 radian -> horizontal 120x20
+    page.objects.push(DrawObject::Shape {
+        id: "rot-rect".to_string(),
+        shape_type: crate::model::ShapeKind::Rectangle,
+        x: 90.0,
+        y: 40.0,
+        width: 20.0,
+        height: 120.0,
+        color: ColorData {
+            r: 220,
+            g: 20,
+            b: 20,
+            a: 255,
+        },
+        stroke_width: 4.0,
+        fill: Some(ColorData {
+            r: 220,
+            g: 20,
+            b: 20,
+            a: 255,
+        }),
+        rotation: std::f32::consts::FRAC_PI_2,
+        corner_radius: 0.0,
+        label: None,
+        locked: false,
+        curve_points: Vec::new(),
+    });
+
+    // render_page_to_rgba_image memakai skala 2x -> ukuran 400x400, pusat di (200, 200)
+    let img = super::export_png::render_page_to_rgba_image(tmp.path(), "nb_rot", &page)
+        .expect("render rotated PNG");
+    // Setelah diputar 90 deg, titik di kiri pusat (x=55 pt -> 110 px, y=100 pt -> 200 px) harus merah,
+    // sedangkan titik atas (x=100 pt -> 200 px, y=55 pt -> 110 px) harus tetap warna kertas putih.
+    assert_eq!(img.get_pixel(110, 200).0[0], 220);
+    assert_eq!(img.get_pixel(200, 110).0[0], page.paper_color.r);
+}

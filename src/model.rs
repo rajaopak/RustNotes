@@ -298,138 +298,161 @@ impl FontFamilyPreset {
     }
 }
 
-/// Membangun definisi font aplikasi (Sans-Serif, Serif, UI Medium, dan Monospace).
+/// Menguantisasi ukuran font hasil perkalian `font_size * zoom` ke bucket diskret dan batas atas aman
+/// agar glyph atlas `epaint` tidak membengkak hingga ratusan megabyte saat pengguna melakukan zoom in ekstrem.
+#[inline]
+pub fn quantize_canvas_font_size(screen_px: f32) -> f32 {
+    if !screen_px.is_finite() {
+        return 14.0;
+    }
+    let clamped = screen_px.clamp(6.0, 96.0);
+    if clamped <= 24.0 {
+        (clamped * 2.0).round() * 0.5
+    } else if clamped <= 48.0 {
+        clamped.round()
+    } else {
+        (clamped * 0.5).round() * 2.0
+    }
+}
+
+/// Membangun definisi font aplikasi (Sans-Serif, Serif, UI Medium, dan Monospace) secara lazy dan ter-cache
+/// sehingga pembacaan file `.ttf` dari disk hanya terjadi sekali seumur proses.
 /// Emoji tetap memakai font default ringan bawaan `epaint` tanpa memuat `seguiemj.ttf` (~12 MB).
 pub fn build_app_font_definitions() -> egui::FontDefinitions {
-    let mut fonts = egui::FontDefinitions::default();
+    static CACHED_FONTS: std::sync::OnceLock<egui::FontDefinitions> = std::sync::OnceLock::new();
+    CACHED_FONTS
+        .get_or_init(|| {
+            let mut fonts = egui::FontDefinitions::default();
 
-    let mut prepend_family_font =
-        |data_key: &str, candidates: &[&str], family: egui::FontFamily| {
-            for path_str in candidates {
-                let path = std::path::Path::new(path_str);
-                if path.exists()
-                    && let Ok(bytes) = std::fs::read(path)
-                {
-                    fonts.font_data.insert(
-                        data_key.to_owned(),
-                        std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-                    );
-                    if let Some(list) = fonts.families.get_mut(&family) {
-                        list.insert(0, data_key.to_owned());
+            let mut prepend_family_font =
+                |data_key: &str, candidates: &[&str], family: egui::FontFamily| {
+                    for path_str in candidates {
+                        let path = std::path::Path::new(path_str);
+                        if path.exists()
+                            && let Ok(bytes) = std::fs::read(path)
+                        {
+                            fonts.font_data.insert(
+                                data_key.to_owned(),
+                                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                            );
+                            if let Some(list) = fonts.families.get_mut(&family) {
+                                list.insert(0, data_key.to_owned());
+                            }
+                            return true;
+                        }
                     }
-                    return true;
-                }
+                    false
+                };
+
+            prepend_family_font(
+                "rustnotes_ui_sans",
+                &[
+                    "C:\\Windows\\Fonts\\segoeui.ttf",
+                    "C:\\Windows\\Fonts\\SegUIVar.ttf",
+                ],
+                egui::FontFamily::Proportional,
+            );
+            prepend_family_font(
+                "rustnotes_ui_mono",
+                &[
+                    "C:\\Windows\\Fonts\\CascadiaMono.ttf",
+                    "C:\\Windows\\Fonts\\consola.ttf",
+                ],
+                egui::FontFamily::Monospace,
+            );
+
+            let base_prop = fonts
+                .families
+                .get(&egui::FontFamily::Proportional)
+                .cloned()
+                .unwrap_or_default();
+            let base_mono = fonts
+                .families
+                .get(&egui::FontFamily::Monospace)
+                .cloned()
+                .unwrap_or_default();
+
+            let mut register_font =
+                |data_key: &str, candidates: &[&str], family_name: &str, fallback: &[String]| {
+                    for path_str in candidates {
+                        let path = std::path::Path::new(path_str);
+                        if path.exists()
+                            && let Ok(bytes) = std::fs::read(path)
+                        {
+                            fonts.font_data.insert(
+                                data_key.to_owned(),
+                                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                            );
+                            let mut list = vec![data_key.to_owned()];
+                            list.extend(fallback.iter().cloned());
+                            fonts
+                                .families
+                                .insert(egui::FontFamily::Name(family_name.into()), list);
+                            return true;
+                        }
+                    }
+                    false
+                };
+
+            let has_serif = register_font(
+                "rustnotes_serif",
+                &[
+                    "C:\\Windows\\Fonts\\georgia.ttf",
+                    "C:\\Windows\\Fonts\\times.ttf",
+                ],
+                FONT_FAMILY_SERIF,
+                &base_prop,
+            );
+            let has_ui_medium = register_font(
+                "rustnotes_ui_medium_font",
+                &[
+                    "C:\\Windows\\Fonts\\seguisb.ttf",
+                    "C:\\Windows\\Fonts\\segoeuib.ttf",
+                ],
+                FONT_FAMILY_UI_MEDIUM,
+                &base_prop,
+            );
+            register_font(
+                "rustnotes_sans_bold",
+                &[
+                    "C:\\Windows\\Fonts\\segoeuib.ttf",
+                    "C:\\Windows\\Fonts\\arialbd.ttf",
+                ],
+                FONT_FAMILY_SANS_BOLD,
+                &base_prop,
+            );
+            let serif_fallback = if has_serif {
+                let mut f = vec!["rustnotes_serif".to_owned()];
+                f.extend(base_prop.iter().cloned());
+                f
+            } else {
+                base_prop.clone()
+            };
+            register_font(
+                "rustnotes_serif_bold",
+                &[
+                    "C:\\Windows\\Fonts\\georgiab.ttf",
+                    "C:\\Windows\\Fonts\\timesbd.ttf",
+                ],
+                FONT_FAMILY_SERIF_BOLD,
+                &serif_fallback,
+            );
+            register_font(
+                "rustnotes_mono_bold",
+                &["C:\\Windows\\Fonts\\consolab.ttf"],
+                FONT_FAMILY_MONO_BOLD,
+                &base_mono,
+            );
+            if !has_ui_medium {
+                fonts.families.insert(
+                    egui::FontFamily::Name(FONT_FAMILY_UI_MEDIUM.into()),
+                    base_prop,
+                );
             }
-            false
-        };
 
-    prepend_family_font(
-        "rustnotes_ui_sans",
-        &[
-            "C:\\Windows\\Fonts\\segoeui.ttf",
-            "C:\\Windows\\Fonts\\SegUIVar.ttf",
-        ],
-        egui::FontFamily::Proportional,
-    );
-    prepend_family_font(
-        "rustnotes_ui_mono",
-        &[
-            "C:\\Windows\\Fonts\\CascadiaMono.ttf",
-            "C:\\Windows\\Fonts\\consola.ttf",
-        ],
-        egui::FontFamily::Monospace,
-    );
-
-    let base_prop = fonts
-        .families
-        .get(&egui::FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
-    let base_mono = fonts
-        .families
-        .get(&egui::FontFamily::Monospace)
-        .cloned()
-        .unwrap_or_default();
-
-    let mut register_font =
-        |data_key: &str, candidates: &[&str], family_name: &str, fallback: &[String]| {
-            for path_str in candidates {
-                let path = std::path::Path::new(path_str);
-                if path.exists()
-                    && let Ok(bytes) = std::fs::read(path)
-                {
-                    fonts.font_data.insert(
-                        data_key.to_owned(),
-                        std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-                    );
-                    let mut list = vec![data_key.to_owned()];
-                    list.extend(fallback.iter().cloned());
-                    fonts
-                        .families
-                        .insert(egui::FontFamily::Name(family_name.into()), list);
-                    return true;
-                }
-            }
-            false
-        };
-
-    let has_serif = register_font(
-        "rustnotes_serif",
-        &[
-            "C:\\Windows\\Fonts\\georgia.ttf",
-            "C:\\Windows\\Fonts\\times.ttf",
-        ],
-        FONT_FAMILY_SERIF,
-        &base_prop,
-    );
-    let has_ui_medium = register_font(
-        "rustnotes_ui_medium_font",
-        &[
-            "C:\\Windows\\Fonts\\seguisb.ttf",
-            "C:\\Windows\\Fonts\\segoeuib.ttf",
-        ],
-        FONT_FAMILY_UI_MEDIUM,
-        &base_prop,
-    );
-    register_font(
-        "rustnotes_sans_bold",
-        &[
-            "C:\\Windows\\Fonts\\segoeuib.ttf",
-            "C:\\Windows\\Fonts\\arialbd.ttf",
-        ],
-        FONT_FAMILY_SANS_BOLD,
-        &base_prop,
-    );
-    let serif_fallback = if has_serif {
-        let mut f = vec!["rustnotes_serif".to_owned()];
-        f.extend(base_prop.iter().cloned());
-        f
-    } else {
-        base_prop.clone()
-    };
-    register_font(
-        "rustnotes_serif_bold",
-        &[
-            "C:\\Windows\\Fonts\\georgiab.ttf",
-            "C:\\Windows\\Fonts\\timesbd.ttf",
-        ],
-        FONT_FAMILY_SERIF_BOLD,
-        &serif_fallback,
-    );
-    register_font(
-        "rustnotes_mono_bold",
-        &["C:\\Windows\\Fonts\\consolab.ttf"],
-        FONT_FAMILY_MONO_BOLD,
-        &base_mono,
-    );
-    if !has_ui_medium {
-        fonts.families.insert(
-            egui::FontFamily::Name(FONT_FAMILY_UI_MEDIUM.into()),
-            base_prop,
-        );
-    }
-
-    fonts
+            fonts
+        })
+        .clone()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]

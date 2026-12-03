@@ -110,7 +110,9 @@ fn draw_egui_text(
         0.0
     };
 
-    let font_image = fonts.image();
+    let font_atlas = fonts.texture_atlas();
+    let font_atlas_guard = font_atlas.lock();
+    let font_image = font_atlas_guard.image();
     let atlas_w = font_image.width();
     let atlas_h = font_image.height();
 
@@ -232,10 +234,11 @@ pub fn render_page_thumbnail_rgba(
     let page_w = page.width.max(1.0);
     let page_h = page.height.max(1.0);
     let longest_pt = page_w.max(page_h);
-    let render_scale = (1200.0 / longest_pt).clamp(0.25, 1.0);
+    let target_render_side = (max_side_px.saturating_mul(2).max(220) as f32).min(480.0);
+    let render_scale = (target_render_side / longest_pt).clamp(0.25, 1.0);
     let fonts = eframe::egui::text::Fonts::new(
         render_scale,
-        2048,
+        1024,
         crate::model::build_app_font_definitions(),
     );
     let full = render_page_to_rgba_image_at_scale(dir, notebook_id, page, &fonts, render_scale)?;
@@ -628,7 +631,7 @@ pub(crate) fn render_page_to_rgba_image_at_scale(
                         let center = rect.center();
                         let rx = (rect.width() * 0.5).max(1.0);
                         let ry = (rect.height() * 0.5).max(1.0);
-                        let rot_rad = rotation.to_radians();
+                        let rot_rad = *rotation;
                         let cos_t = rot_rad.cos();
                         let sin_t = rot_rad.sin();
                         let max_r = rx.max(ry);
@@ -673,7 +676,7 @@ pub(crate) fn render_page_to_rgba_image_at_scale(
                                 *width * scale,
                                 *height * scale,
                             );
-                            let rot_rad = rotation.to_radians();
+                            let rot_rad = *rotation;
                             let cos_t = rot_rad.cos();
                             let sin_t = rot_rad.sin();
                             raw.into_iter()
@@ -699,10 +702,18 @@ pub(crate) fn render_page_to_rgba_image_at_scale(
                         if let Some(f) = fill
                             && verts.len() >= 3
                         {
-                            let px_min = rect.min.x.floor().max(0.0) as i32;
-                            let px_max = rect.max.x.ceil().min(width_px as f32 - 1.0) as i32;
-                            let py_min = rect.min.y.floor().max(0.0) as i32;
-                            let py_max = rect.max.y.ceil().min(height_px as f32 - 1.0) as i32;
+                            let (mut min_x, mut max_x) = (f32::INFINITY, f32::NEG_INFINITY);
+                            let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+                            for v in &verts {
+                                min_x = min_x.min(v.x);
+                                max_x = max_x.max(v.x);
+                                min_y = min_y.min(v.y);
+                                max_y = max_y.max(v.y);
+                            }
+                            let px_min = min_x.floor().max(0.0) as i32;
+                            let px_max = max_x.ceil().min(width_px as f32 - 1.0) as i32;
+                            let py_min = min_y.floor().max(0.0) as i32;
+                            let py_max = max_y.ceil().min(height_px as f32 - 1.0) as i32;
                             let fill_rgba = [f.r, f.g, f.b, f.a];
                             for py in py_min..=py_max {
                                 for px in px_min..=px_max {

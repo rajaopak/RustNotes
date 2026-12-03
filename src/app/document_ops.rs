@@ -1,13 +1,16 @@
 use super::state::RustNotesApp;
 use super::types::{AddPagePosition, ViewMode};
 use crate::canvas::{ActiveTool, TextureCacheEntry};
-use crate::model::{Notebook, PageOrientation, PageTemplate, PaperSizePreset};
+use crate::model::{Notebook, Page, PageOrientation, PageTemplate, PaperSizePreset};
 use crate::storage::{
     COVER_THUMB_MAX_SIDE, app_storage_dir, import_pdf_to_pages, load_cover_thumbnail_bytes,
     load_notebook_from_dir, render_page_thumbnail_rgba, save_asset_to_notebook,
-    save_cover_thumbnail_to_dir, save_library_index_to_dir, save_notebook_to_dir,
+    save_cover_thumbnail_to_dir, save_library_index_to_dir, save_notebook_json_only_to_dir,
+    save_notebook_to_dir,
 };
 use eframe::egui::{self, Color32, ColorImage, Pos2, TextureHandle, TextureOptions, Vec2};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 const COVER_THUMB_MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -493,33 +496,65 @@ impl RustNotesApp {
 
     /// Menyimpan notebook ke disk dengan pengaman agar stub lazy tidak pernah menimpa isi halaman.
     pub(crate) fn save_notebook_entry_to_dir(&mut self, notebook_id: &str) -> Result<(), String> {
-        let Some(stub) = self
-            .library
-            .notebooks
-            .iter()
-            .find(|n| n.id == notebook_id)
-            .cloned()
-        else {
-            return Ok(());
-        };
+        self.save_notebook_entry_to_dir_with_thumb(notebook_id, true)
+    }
+
+    /// Menyimpan notebook ke disk tanpa clone penuh struct `Notebook` dan dengan opsi melewati
+    /// rendering ulang `cover_thumb.png` pada jalur autosave debounced.
+    pub(crate) fn save_notebook_entry_to_dir_with_thumb(
+        &mut self,
+        notebook_id: &str,
+        update_cover_thumb: bool,
+    ) -> Result<(), String> {
         if self.lazy_notebook_metas.contains_key(notebook_id) {
+            let Some(stub_meta) = self
+                .library
+                .notebooks
+                .iter()
+                .find(|n| n.id == notebook_id)
+                .map(|n| {
+                    (
+                        n.title.clone(),
+                        n.cover_color.clone(),
+                        n.folder_id.clone(),
+                        n.trashed,
+                        n.favorite,
+                        n.updated_at,
+                    )
+                })
+            else {
+                return Ok(());
+            };
             let mut disk_nb = load_notebook_from_dir(&self.storage_dir, notebook_id)?;
-            disk_nb.title = stub.title;
-            disk_nb.cover_color = stub.cover_color;
-            disk_nb.folder_id = stub.folder_id;
-            disk_nb.trashed = stub.trashed;
-            disk_nb.favorite = stub.favorite;
-            disk_nb.updated_at = disk_nb.updated_at.max(stub.updated_at);
-            save_notebook_to_dir(&self.storage_dir, &disk_nb)?;
+            disk_nb.title = stub_meta.0;
+            disk_nb.cover_color = stub_meta.1;
+            disk_nb.folder_id = stub_meta.2;
+            disk_nb.trashed = stub_meta.3;
+            disk_nb.favorite = stub_meta.4;
+            disk_nb.updated_at = disk_nb.updated_at.max(stub_meta.5);
+            if update_cover_thumb {
+                save_notebook_to_dir(&self.storage_dir, &disk_nb)?;
+            } else {
+                save_notebook_json_only_to_dir(&self.storage_dir, &disk_nb)?;
+            }
             self.lazy_notebook_metas.insert(
                 notebook_id.to_string(),
                 crate::model::NotebookMeta::from_notebook(&disk_nb),
             );
-            self.invalidate_cover_thumb(notebook_id);
+            if update_cover_thumb {
+                self.invalidate_cover_thumb(notebook_id);
+            }
             Ok(())
         } else {
-            save_notebook_to_dir(&self.storage_dir, &stub)?;
-            self.invalidate_cover_thumb(notebook_id);
+            let Some(nb) = self.library.notebooks.iter().find(|n| n.id == notebook_id) else {
+                return Ok(());
+            };
+            if update_cover_thumb {
+                save_notebook_to_dir(&self.storage_dir, nb)?;
+                self.invalidate_cover_thumb(notebook_id);
+            } else {
+                save_notebook_json_only_to_dir(&self.storage_dir, nb)?;
+            }
             Ok(())
         }
     }
@@ -820,12 +855,33 @@ impl RustNotesApp {
         }
     }
 
+    fn make_shared_page_snapshot(pages: &[Page], prev: Option<&[Arc<Page>]>) -> Vec<Arc<Page>> {
+        let Some(prev_slice) = prev else {
+            return pages.iter().cloned().map(Arc::new).collect();
+        };
+        let prev_by_id: HashMap<&str, &Arc<Page>> =
+            prev_slice.iter().map(|a| (a.id.as_str(), a)).collect();
+        pages
+            .iter()
+            .map(|pg| {
+                if let Some(&prev_arc) = prev_by_id.get(pg.id.as_str())
+                    && prev_arc.as_ref() == pg
+                {
+                    Arc::clone(prev_arc)
+                } else {
+                    Arc::new(pg.clone())
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn push_doc_undo(&mut self, nb_idx: usize) {
         if let Some(nb) = self.library.notebooks.get(nb_idx) {
             let nb_id = nb.id.clone();
-            let pages = nb.pages.clone();
             let cur_idx = self.current_page_index;
             let stack = self.doc_undo_stacks.entry(nb_id.clone()).or_default();
+            let prev_ref = stack.last().map(|(pages, _)| pages.as_slice());
+            let pages = Self::make_shared_page_snapshot(&nb.pages, prev_ref);
             if stack.len() >= Self::MAX_DOC_UNDO_DEPTH {
                 stack.remove(0);
             }
@@ -839,7 +895,8 @@ impl RustNotesApp {
             && let Some((prev_pages, prev_idx)) = stack.pop()
             && let Some(nb) = self.library.notebooks.iter_mut().find(|n| n.id == nb_id)
         {
-            let current_pages = nb.pages.clone();
+            let prev_ref = stack.last().map(|(pages, _)| pages.as_slice());
+            let current_pages = Self::make_shared_page_snapshot(&nb.pages, prev_ref);
             let current_idx = self.current_page_index;
             let redo_stack = self.doc_redo_stacks.entry(nb_id.to_string()).or_default();
             if redo_stack.len() >= Self::MAX_DOC_UNDO_DEPTH {
@@ -847,8 +904,8 @@ impl RustNotesApp {
             }
             redo_stack.push((current_pages, current_idx));
 
-            nb.pages = prev_pages;
-            self.current_page_index = prev_idx.min(nb.pages.len() - 1);
+            nb.pages = prev_pages.into_iter().map(Arc::unwrap_or_clone).collect();
+            self.current_page_index = prev_idx.min(nb.pages.len().saturating_sub(1));
             let nb_id_owned = nb_id.to_string();
             self.mark_dirty(&nb_id_owned);
             return true;
@@ -861,16 +918,19 @@ impl RustNotesApp {
             && let Some((next_pages, next_idx)) = stack.pop()
             && let Some(nb) = self.library.notebooks.iter_mut().find(|n| n.id == nb_id)
         {
-            let current_pages = nb.pages.clone();
-            let current_idx = self.current_page_index;
             let undo_stack = self.doc_undo_stacks.entry(nb_id.to_string()).or_default();
+            let current_pages = Self::make_shared_page_snapshot(
+                &nb.pages,
+                undo_stack.last().map(|(pages, _)| pages.as_slice()),
+            );
+            let current_idx = self.current_page_index;
             if undo_stack.len() >= Self::MAX_DOC_UNDO_DEPTH {
                 undo_stack.remove(0);
             }
             undo_stack.push((current_pages, current_idx));
 
-            nb.pages = next_pages;
-            self.current_page_index = next_idx.min(nb.pages.len() - 1);
+            nb.pages = next_pages.into_iter().map(Arc::unwrap_or_clone).collect();
+            self.current_page_index = next_idx.min(nb.pages.len().saturating_sub(1));
             let nb_id_owned = nb_id.to_string();
             self.mark_dirty(&nb_id_owned);
             return true;
@@ -976,9 +1036,11 @@ impl RustNotesApp {
         }
 
         if let Ok(asset_id) = save_asset_to_notebook(&storage_dir, &nb_id, img_bytes, extension)
-            && let Ok(dyn_img) = image::load_from_memory(img_bytes)
+            && let Ok(reader) =
+                image::ImageReader::new(std::io::Cursor::new(img_bytes)).with_guessed_format()
+            && let Ok((img_w, img_h)) = reader.into_dimensions()
         {
-            let (orig_w, orig_h) = (dyn_img.width() as f32, dyn_img.height() as f32);
+            let (orig_w, orig_h) = (img_w as f32, img_h as f32);
             let (page_w, page_h) = {
                 let p = &self.library.notebooks[nb_idx].pages[page_idx];
                 (p.width, p.height)
@@ -1043,10 +1105,11 @@ impl RustNotesApp {
                 {
                     let dyn_img = image::DynamicImage::ImageRgba8(buf);
                     let mut cursor = std::io::Cursor::new(Vec::new());
-                    if dyn_img
+                    let encoded = dyn_img
                         .write_to(&mut cursor, image::ImageFormat::Png)
-                        .is_ok()
-                    {
+                        .is_ok();
+                    drop(dyn_img);
+                    if encoded {
                         let bytes = cursor.into_inner();
                         if self.insert_image_to_page(nb_idx, page_idx, &bytes, "png", target_pos) {
                             self.set_toast_success(lang.tr(

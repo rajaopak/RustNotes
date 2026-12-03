@@ -13,7 +13,10 @@ use crate::storage::{
 };
 use eframe::egui::{Color32, Rect, Vec2};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+pub(crate) type DocPageSnapshot = (Vec<Arc<Page>>, usize);
 
 pub struct RustNotesApp {
     pub(crate) library: Library,
@@ -76,8 +79,8 @@ pub struct RustNotesApp {
     pub(crate) resize_custom_height: f32,
     pub(crate) resize_target_template: PageTemplate,
     pub(crate) resize_apply_all_pages: bool,
-    pub(crate) doc_undo_stacks: HashMap<String, Vec<(Vec<Page>, usize)>>,
-    pub(crate) doc_redo_stacks: HashMap<String, Vec<(Vec<Page>, usize)>>,
+    pub(crate) doc_undo_stacks: HashMap<String, Vec<DocPageSnapshot>>,
+    pub(crate) doc_redo_stacks: HashMap<String, Vec<DocPageSnapshot>>,
 
     // GoodNotes-style Pop-ups & Viewport Camera State
     pub(crate) show_more_menu_popup: bool,

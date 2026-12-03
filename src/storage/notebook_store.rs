@@ -65,7 +65,9 @@ struct NotebookSaveRef<'a> {
     updated_at: i64,
 }
 
-pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), String> {
+/// Menyimpan data `notebook.json` secara atomik beserta rotasi backup tanpa me-render ulang
+/// `cover_thumb.png` (digunakan oleh autosave berkala agar hemat CPU & RAM).
+pub fn save_notebook_json_only_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), String> {
     if notebook.schema_version > CURRENT_NOTEBOOK_SCHEMA_VERSION {
         return Err(format!(
             "Cannot save notebook '{}': schema version {} is newer than supported {}.",
@@ -106,7 +108,11 @@ pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), Strin
         rotate_notebook_backups(&nb_dir, 3);
     };
 
-    atomic_write_json_with_hook(&target_path, &nb_ref, None, Some(&rotate_hook))?;
+    atomic_write_json_with_hook(&target_path, &nb_ref, None, Some(&rotate_hook))
+}
+
+pub fn save_notebook_to_dir(dir: &Path, notebook: &Notebook) -> Result<(), String> {
+    save_notebook_json_only_to_dir(dir, notebook)?;
     // Cache thumbnail sampul bersifat best-effort agar kegagalan render preview tidak menggagalkan penyimpanan utama.
     let _ = save_cover_thumbnail_to_dir(dir, notebook);
     Ok(())

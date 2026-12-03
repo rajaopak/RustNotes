@@ -388,6 +388,7 @@ impl RustNotesApp {
                                     self.canvas_state.active_notebook_id = Some(notebook_id.clone());
 
                                     let pointer_released = ui.input(|i| i.pointer.any_released());
+                                    let mut thumb_load_budget = 2usize;
 
                                     for p_i in 0..page_count {
                                         let thumb_w = 110.0;
@@ -435,10 +436,11 @@ impl RustNotesApp {
                                                 }
                                                 for asset_id in needed_assets {
                                                     self.canvas_state
-                                                        .get_or_load_texture_for_notebook(
+                                                        .get_or_load_sidebar_thumb_throttled(
                                                             ui.ctx(),
                                                             &self.library.notebooks[nb_idx].id,
                                                             &asset_id,
+                                                            &mut thumb_load_budget,
                                                         );
                                                 }
                                             }
@@ -524,7 +526,7 @@ impl RustNotesApp {
                                                     } => {
                                                         if let Some(tex) = self
                                                             .canvas_state
-                                                            .get_texture_for_notebook(
+                                                            .get_sidebar_thumb(
                                                                 &self.library.notebooks[nb_idx].id,
                                                                 asset_id,
                                                             )
@@ -633,33 +635,47 @@ impl RustNotesApp {
                                                     }
                                                 }
 
-                                                // 3. Miniature objects preview (Two-Pass: Highlighter underlay first, then content objects)
-                                                if let Some(hl_shape) =
-                                                    crate::canvas::build_highlighter_layer_shape(
-                                                        ui.ctx(),
-                                                        crate::canvas::HighlighterCacheScope::Thumbnail,
-                                                        p,
-                                                        None,
-                                                        &mut self.canvas_state.highlighter_cache,
-                                                        self.canvas_state.highlighter_opacity,
-                                                        self.canvas_state.smoothing_steps,
-                                                        scale,
-                                                        rect,
-                                                        rect,
-                                                        Rect::from_min_size(
-                                                            Pos2::ZERO,
-                                                            Vec2::new(p.width, p.height),
-                                                        ),
-                                                        |pt| {
-                                                            origin
+                                                // 3. Miniature objects preview (Lightweight translucent highlighter pass + content objects)
+                                                let hl_alpha = (self.canvas_state.highlighter_opacity * 110.0)
+                                                    .clamp(24.0, 140.0) as u8;
+                                                for obj in &p.objects {
+                                                    if let crate::model::DrawObject::Stroke {
+                                                        points,
+                                                        color,
+                                                        width,
+                                                        is_highlighter: true,
+                                                        ..
+                                                    } = obj
+                                                        && points.len() > 1
+                                                    {
+                                                        let c = color.to_color32();
+                                                        let hl_col = Color32::from_rgba_unmultiplied(
+                                                            c.r(),
+                                                            c.g(),
+                                                            c.b(),
+                                                            hl_alpha,
+                                                        );
+                                                        let hl_stroke = Stroke::new(
+                                                            (width * scale).max(1.5),
+                                                            hl_col,
+                                                        );
+                                                        for w in points.windows(2) {
+                                                            let p1 = origin
                                                                 + Vec2::new(
-                                                                    pt.x * scale,
-                                                                    pt.y * scale,
-                                                                )
-                                                        },
-                                                    )
-                                                {
-                                                    painter.add(hl_shape);
+                                                                    w[0].x * scale,
+                                                                    w[0].y * scale,
+                                                                );
+                                                            let p2 = origin
+                                                                + Vec2::new(
+                                                                    w[1].x * scale,
+                                                                    w[1].y * scale,
+                                                                );
+                                                            painter.line_segment(
+                                                                [p1, p2],
+                                                                hl_stroke,
+                                                            );
+                                                        }
+                                                    }
                                                 }
 
                                                 for obj in &p.objects {
@@ -811,7 +827,7 @@ impl RustNotesApp {
                                                             );
                                                             if let Some(tex) = self
                                                                 .canvas_state
-                                                                .get_texture_for_notebook(
+                                                                .get_sidebar_thumb(
                                                                     &self.library.notebooks[nb_idx]
                                                                         .id,
                                                                     asset_id,

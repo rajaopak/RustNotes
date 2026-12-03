@@ -968,7 +968,7 @@ fn tessellate_single_ribbon_aa(
         let cross = t_in.x * t_out.y - t_in.y * t_out.x;
 
         if is_opaque {
-            if cos_turn >= 0.998 {
+            if cos_turn >= 0.97 {
                 let sum_n = n_in + n_out;
                 let bisect = if sum_n.length_sq() > 1e-5 {
                     sum_n.normalized()
@@ -1272,7 +1272,7 @@ fn add_round_join_fan_aa(
 
     let (r_core, r_outer) = aa_radii(radius, aa_feather);
     let has_aa = aa_feather > 1e-4;
-    let steps = ((delta.abs() / 0.18).ceil() as usize).clamp(2, 16);
+    let steps = ((delta.abs() / 0.32).ceil() as usize).clamp(2, 8);
     let start_idx = mesh.vertices.len() as u32;
     for s in 0..=steps {
         let t = s as f32 / steps as f32;

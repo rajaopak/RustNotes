@@ -498,7 +498,9 @@ pub fn draw_non_stroke_object(
                 let max_wrap_w = (safe_w * zoom).max(20.0);
                 let galley = painter.layout(
                     lbl.text.clone(),
-                    egui::FontId::proportional((auto_font * zoom).clamp(8.0, 72.0)),
+                    egui::FontId::proportional(crate::model::quantize_canvas_font_size(
+                        (auto_font * zoom).clamp(8.0, 72.0),
+                    )),
                     lbl.color.to_color32(),
                     max_wrap_w,
                 );
@@ -542,7 +544,8 @@ pub fn draw_non_stroke_object(
                 let registered = fonts.families();
                 font_family.resolve_egui_font_family(*bold, |fam| registered.contains(fam))
             });
-            let scaled_font = (*font_size * zoom).clamp(4.0, 200.0);
+            let scaled_font =
+                crate::model::quantize_canvas_font_size((*font_size * zoom).clamp(4.0, 128.0));
             let font_id = egui::FontId::new(scaled_font, egui_family);
             let text_c = color.to_color32();
 
@@ -631,7 +634,8 @@ pub fn draw_non_stroke_object(
                 ));
             }
 
-            let scaled_font = (*font_size * zoom).clamp(6.0, 100.0);
+            let scaled_font =
+                crate::model::quantize_canvas_font_size((*font_size * zoom).clamp(6.0, 100.0));
             let (egui_family, needs_faux_bold) = painter.fonts(|fonts| {
                 let registered = fonts.families();
                 font_family.resolve_egui_font_family(*bold, |fam| registered.contains(fam))
@@ -718,7 +722,9 @@ pub fn draw_non_stroke_object(
                     r.center(),
                     egui::Align2::CENTER_CENTER,
                     "🖼 Image",
-                    egui::FontId::proportional(13.0 * zoom),
+                    egui::FontId::proportional(crate::model::quantize_canvas_font_size(
+                        13.0 * zoom,
+                    )),
                     Color32::WHITE,
                 );
             }

@@ -53,6 +53,7 @@ pub struct HighlighterLayerCache {
     entries: HashMap<(HighlighterCacheScope, String), HighlighterCacheEntry>,
     total_bytes: usize,
     tick: u64,
+    scratch_mask: Vec<u8>,
 }
 
 impl Default for HighlighterLayerCache {
@@ -62,15 +63,16 @@ impl Default for HighlighterLayerCache {
 }
 
 impl HighlighterLayerCache {
-    pub const MAX_ENTRIES: usize = 8;
-    pub const MAX_TOTAL_BYTES: usize = 24 * 1024 * 1024;
-    pub const MAX_TEXTURE_SIDE: usize = 2048;
+    pub const MAX_ENTRIES: usize = 4;
+    pub const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+    pub const MAX_TEXTURE_SIDE: usize = 1024;
 
     pub fn new() -> Self {
         Self {
             entries: HashMap::new(),
             total_bytes: 0,
             tick: 0,
+            scratch_mask: Vec::new(),
         }
     }
 
@@ -78,6 +80,8 @@ impl HighlighterLayerCache {
         self.entries.clear();
         self.entries.shrink_to_fit();
         self.total_bytes = 0;
+        self.scratch_mask.clear();
+        self.scratch_mask.shrink_to_fit();
     }
 
     pub fn len(&self) -> usize {
@@ -128,16 +132,37 @@ pub fn composite_highlighter_groups_to_color_image(
     transform: MaskTransform,
     smoothing_steps: usize,
 ) -> ColorImage {
+    let mut mask = Vec::new();
+    composite_highlighter_groups_to_color_image_with_scratch(
+        groups,
+        tex_w,
+        tex_h,
+        transform,
+        smoothing_steps,
+        &mut mask,
+    )
+}
+
+pub fn composite_highlighter_groups_to_color_image_with_scratch(
+    groups: &[HighlighterColorGroup<'_>],
+    tex_w: usize,
+    tex_h: usize,
+    transform: MaskTransform,
+    smoothing_steps: usize,
+    mask: &mut Vec<u8>,
+) -> ColorImage {
     let w = tex_w.max(1);
     let h = tex_h.max(1);
+    let needed = w.saturating_mul(h);
     let mut image = ColorImage::new([w, h], Color32::TRANSPARENT);
-    let mut mask = vec![0u8; w.saturating_mul(h)];
+    mask.resize(needed, 0);
+    mask.fill(0);
 
     for (group_idx, group) in groups.iter().enumerate() {
         if group_idx > 0 {
             mask.fill(0);
         }
-        rasterize_highlighter_group_mask(&mut mask, w, h, group, transform, smoothing_steps);
+        rasterize_highlighter_group_mask(mask, w, h, group, transform, smoothing_steps);
         let (r, g, b) = group.rgb;
 
         if group_idx == 0 {
@@ -154,6 +179,10 @@ pub fn composite_highlighter_groups_to_color_image(
                 }
             }
         }
+    }
+
+    if mask.capacity() > 1024 * 1024 && needed < mask.capacity() / 4 {
+        mask.shrink_to(needed);
     }
 
     image
@@ -265,8 +294,10 @@ pub fn build_highlighter_layer_shape(
 
     let desired_ppp = if scope == HighlighterCacheScope::Thumbnail {
         1.0
+    } else if active_draft.is_some() {
+        (ctx.pixels_per_point() * 0.75).clamp(0.75, 1.0)
     } else {
-        (ctx.pixels_per_point() * 2.0).clamp(2.0, 3.0)
+        ctx.pixels_per_point().clamp(1.0, 1.5)
     };
     let max_side = ctx
         .input(|i| i.max_texture_side)
@@ -322,7 +353,7 @@ pub fn build_highlighter_layer_shape(
     );
 
     let groups = group_highlighters_by_rgb(strokes);
-    let color_image = composite_highlighter_groups_to_color_image(
+    let color_image = composite_highlighter_groups_to_color_image_with_scratch(
         &groups,
         tex_w,
         tex_h,
@@ -332,6 +363,7 @@ pub fn build_highlighter_layer_shape(
             scale: raster_scale,
         },
         smoothing_steps,
+        &mut cache.scratch_mask,
     );
 
     let new_bytes = tex_w.saturating_mul(tex_h).saturating_mul(4);

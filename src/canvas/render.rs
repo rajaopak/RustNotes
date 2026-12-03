@@ -85,15 +85,25 @@ pub fn render_page_canvas(ui: &mut Ui, page: &mut Page, state: &mut CanvasState)
         screen_to_page,
     );
 
-    // Pre-cache textures for background and image objects
-    if let crate::model::PageBackground::Image { asset_id }
-    | crate::model::PageBackground::Pdf { asset_id, .. } = page.effective_background().as_ref()
-    {
-        state.get_or_load_texture(ui.ctx(), asset_id);
-    }
-    for obj in &page.objects {
-        if let DrawObject::Image { asset_id, .. } = obj {
+    // Pre-cache textures only for background and visible image objects
+    let visible_screen_rect_for_tex = rect.intersect(screen_clip_rect);
+    if visible_screen_rect_for_tex.is_positive() {
+        let visible_page_rect_for_tex = Rect::from_min_max(
+            screen_to_page(visible_screen_rect_for_tex.min),
+            screen_to_page(visible_screen_rect_for_tex.max),
+        );
+        if let crate::model::PageBackground::Image { asset_id }
+        | crate::model::PageBackground::Pdf { asset_id, .. } =
+            page.effective_background().as_ref()
+        {
             state.get_or_load_texture(ui.ctx(), asset_id);
+        }
+        for obj in &page.objects {
+            if let DrawObject::Image { asset_id, .. } = obj
+                && object_bounds(obj).intersects(visible_page_rect_for_tex.expand(32.0))
+            {
+                state.get_or_load_texture(ui.ctx(), asset_id);
+            }
         }
     }
 
@@ -287,9 +297,18 @@ fn render_page_background_and_objects(
                 }
 
                 // Simpan mesh di dalam cache menggunakan koordinat lokal kertas (`|p| p`, skala 1.0)
-                // beserta AA feathering tepi presisi layar per bucket zoom/DPI, lalu transformasikan ke
-                // posisi layar (`origin` + `state.zoom`) agar goresan tetap bebas pixelated di semua zoom.
-                let aa_bucket = (state.zoom * ppp * 4.0).round().clamp(1.0, 65535.0) as u32;
+                // beserta AA feathering per bucket zoom kasar (1/2/4/8) agar pergantian zoom halus
+                // tidak menggandakan ratusan mesh duplikat di RAM.
+                let eff_zoom = state.zoom * ppp;
+                let aa_bucket: u32 = if eff_zoom < 0.75 {
+                    1
+                } else if eff_zoom < 1.5 {
+                    2
+                } else if eff_zoom < 3.0 {
+                    4
+                } else {
+                    8
+                };
                 let style_rev: u32 = ((state.smoothing_steps as u32) << 16) | aa_bucket;
                 let key = (id.clone(), style_rev);
                 if !state.mesh_cache.contains_key(&key) {
@@ -305,14 +324,7 @@ fn render_page_background_and_objects(
                         aa_page,
                         |p| p,
                     );
-                    if state.mesh_cache.len() > 400 {
-                        let to_remove: Vec<_> =
-                            state.mesh_cache.keys().take(100).cloned().collect();
-                        for k in to_remove {
-                            state.mesh_cache.remove(&k);
-                        }
-                    }
-                    state.mesh_cache.insert(key.clone(), mesh);
+                    state.insert_mesh_cached(key.clone(), mesh);
                 }
                 if let Some(page_mesh) = state.mesh_cache.get(&key) {
                     let screen_mesh = transform_page_mesh_to_screen(page_mesh, origin, state.zoom);

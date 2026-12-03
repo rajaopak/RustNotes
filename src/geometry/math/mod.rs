@@ -1633,7 +1633,7 @@ impl MathLayout {
                     is_italic,
                     pos: gpos,
                 } => {
-                    let scaled_font = (*font_size * zoom).clamp(2.0, 400.0);
+                    let scaled_font = crate::model::quantize_canvas_font_size(*font_size * zoom);
                     let font_id = egui::FontId::new(scaled_font, egui::FontFamily::Proportional);
                     let final_pos = to_screen(*gpos);
                     let mut job = egui::text::LayoutJob::default();
@@ -1663,7 +1663,7 @@ impl MathLayout {
                     color: item_col,
                 } => {
                     let eff_col = item_col.unwrap_or(color);
-                    let scaled_font = (*font_size * zoom).clamp(2.0, 400.0);
+                    let scaled_font = crate::model::quantize_canvas_font_size(*font_size * zoom);
                     let (fam, needs_faux_bold) = painter.fonts(|fonts| {
                         let reg = fonts.families();
                         crate::model::FontFamilyPreset::SansSerif

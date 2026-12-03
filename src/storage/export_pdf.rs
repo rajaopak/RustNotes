@@ -263,7 +263,9 @@ pub fn import_pdf_to_pages(
         let width = page.width().value;
         let height = page.height().value;
 
-        let render_config = PdfRenderConfig::new().set_target_width((width * 2.0).round() as i32);
+        let pdf_scale = (1684.0 / width.max(height).max(1.0)).clamp(0.5, 2.0);
+        let render_config =
+            PdfRenderConfig::new().set_target_width((width * pdf_scale).round() as i32);
 
         let mut bg = None;
 
