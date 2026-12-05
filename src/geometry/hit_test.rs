@@ -399,18 +399,22 @@ pub fn distance_to_object_with_context(
             let mut best = (min_d - half_w).max(0.0);
 
             // Periksa juga geometri ujung panah (arrowhead) jika aktif
+            let (arrow_len, arrow_w) =
+                super::connectors::connector_arrowhead_dimensions(style.stroke_width);
             if style.end_marker == crate::model::MarkerKind::Arrow {
                 let last = poly_pts.len() - 1;
                 let tip = crate::model::Point2D::from(poly_pts[last]);
                 let prev = crate::model::Point2D::from(poly_pts[last - 1]);
-                let arrow = super::connectors::arrowhead_geometry(tip, tip - prev, 12.0, 9.0);
+                let arrow =
+                    super::connectors::arrowhead_geometry(tip, tip - prev, arrow_len, arrow_w);
                 let arrow_poly = [arrow[0].to_pos2(), arrow[1].to_pos2(), arrow[2].to_pos2()];
                 best = best.min(point_to_polygon_dist(p, &arrow_poly));
             }
             if style.start_marker == crate::model::MarkerKind::Arrow {
                 let tip = crate::model::Point2D::from(poly_pts[0]);
                 let next = crate::model::Point2D::from(poly_pts[1]);
-                let arrow = super::connectors::arrowhead_geometry(tip, tip - next, 12.0, 9.0);
+                let arrow =
+                    super::connectors::arrowhead_geometry(tip, tip - next, arrow_len, arrow_w);
                 let arrow_poly = [arrow[0].to_pos2(), arrow[1].to_pos2(), arrow[2].to_pos2()];
                 best = best.min(point_to_polygon_dist(p, &arrow_poly));
             }

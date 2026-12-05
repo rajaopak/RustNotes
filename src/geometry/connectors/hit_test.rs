@@ -20,6 +20,15 @@ pub fn hit_test_connector_midpoint(
     None
 }
 
+/// Mengembalikan dimensi standar `(arrow_len, arrow_width)` dalam satuan koordinat halaman (pt)
+/// berdasarkan ketebalan garis konektor agar tampilan Canvas, Hit-Test, SVG, PNG, dan PDF konsisten.
+pub fn connector_arrowhead_dimensions(stroke_width: f32) -> (f32, f32) {
+    let sw = stroke_width.max(0.5);
+    let arrow_len = (sw * 4.5).clamp(7.5, 22.0);
+    let arrow_width = (arrow_len * 0.72).clamp(5.5, 16.0);
+    (arrow_len, arrow_width)
+}
+
 /// Menghasilkan 3 titik poligon panah simetris `[tip, left_wing, right_wing]`
 /// berdasarkan arah datang garis ke titik tujuan.
 pub fn arrowhead_geometry(

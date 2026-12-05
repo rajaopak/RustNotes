@@ -18,9 +18,21 @@ pub fn route_orthogonal(
     end_dir: Direction,
     clearance: f32,
 ) -> Vec<Point2D> {
-    let cl = clearance.max(12.0);
-    let p_start_stub = start + start_dir.to_vector() * cl;
-    let p_end_stub = end + end_dir.to_vector() * cl;
+    let base_cl = clearance.max(12.0);
+    let effective_cl =
+        if start_dir == Direction::Right && end_dir == Direction::Left && end.x > start.x {
+            ((end.x - start.x) * 0.4).clamp(4.0, base_cl)
+        } else if start_dir == Direction::Left && end_dir == Direction::Right && start.x > end.x {
+            ((start.x - end.x) * 0.4).clamp(4.0, base_cl)
+        } else if start_dir == Direction::Down && end_dir == Direction::Up && end.y > start.y {
+            ((end.y - start.y) * 0.4).clamp(4.0, base_cl)
+        } else if start_dir == Direction::Up && end_dir == Direction::Down && start.y > end.y {
+            ((start.y - end.y) * 0.4).clamp(4.0, base_cl)
+        } else {
+            base_cl
+        };
+    let p_start_stub = start + start_dir.to_vector() * effective_cl;
+    let p_end_stub = end + end_dir.to_vector() * effective_cl;
 
     let mut path = vec![start, p_start_stub];
 
@@ -104,7 +116,7 @@ pub fn route_curved(
     end: Point2D,
     end_dir: Direction,
 ) -> [Point2D; 4] {
-    let d = (start.dist(end) * 0.45).clamp(24.0, 300.0);
+    let d = (start.dist(end) * 0.45).clamp(12.0, 300.0);
     let c1 = start + start_dir.to_vector() * d;
     let c2 = end + end_dir.to_vector() * d;
     [start, c1, c2, end]
@@ -179,7 +191,7 @@ pub fn route_orthogonal_through_points(
     control_points: &[Point2D],
 ) -> Vec<Point2D> {
     if control_points.is_empty() {
-        return route_orthogonal(start, start_dir, end, end_dir.opposite(), 16.0);
+        return route_orthogonal(start, start_dir, end, end_dir, 16.0);
     }
 
     let mut waypoints = Vec::with_capacity(control_points.len() + 2);
@@ -474,10 +486,10 @@ pub fn calculate_connector_path(
         match route {
             crate::model::ConnectorRoute::Straight => route_straight(start_pt, end_pt),
             crate::model::ConnectorRoute::Orthogonal => {
-                route_orthogonal(start_pt, start_dir, end_pt, end_dir.opposite(), 16.0)
+                route_orthogonal(start_pt, start_dir, end_pt, end_dir, 16.0)
             }
             crate::model::ConnectorRoute::Curved => {
-                let ctrl = route_curved(start_pt, start_dir, end_pt, end_dir.opposite());
+                let ctrl = route_curved(start_pt, start_dir, end_pt, end_dir);
                 crate::geometry::sample_cubic_bezier(ctrl[0], ctrl[1], ctrl[2], ctrl[3], 24)
             }
         }

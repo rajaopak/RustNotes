@@ -45,27 +45,29 @@ pub fn rounded_rect_vertices(
             .collect();
     }
 
-    let mut vertices = Vec::with_capacity(segments_per_corner * 4 + 4);
+    let mut vertices: Vec<Point2D> = Vec::with_capacity(segments_per_corner * 4 + 4);
 
-    // 4 busur sudut: Top-Right, Bottom-Right, Bottom-Left, Top-Left
+    // 4 busur sudut dihitung simetris dari center agar float rounding tidak membalik sisi pada bentuk pill
+    let inner_hw = (abs_w * 0.5 - r).max(0.0);
+    let inner_hh = (abs_h * 0.5 - r).max(0.0);
     let arc_centers = [
         (
-            Point2D::new(max_x - r, min_y + r),
+            Point2D::new(center.x + inner_hw, center.y - inner_hh),
             -std::f32::consts::FRAC_PI_2,
             0.0,
         ), // TR
         (
-            Point2D::new(max_x - r, max_y - r),
+            Point2D::new(center.x + inner_hw, center.y + inner_hh),
             0.0,
             std::f32::consts::FRAC_PI_2,
         ), // BR
         (
-            Point2D::new(min_x + r, max_y - r),
+            Point2D::new(center.x - inner_hw, center.y + inner_hh),
             std::f32::consts::FRAC_PI_2,
             std::f32::consts::PI,
         ), // BL
         (
-            Point2D::new(min_x + r, min_y + r),
+            Point2D::new(center.x - inner_hw, center.y - inner_hh),
             std::f32::consts::PI,
             std::f32::consts::PI * 1.5,
         ), // TL
@@ -82,8 +84,17 @@ pub fn rounded_rect_vertices(
             } else {
                 raw_pt
             };
-            vertices.push(final_pt);
+            if vertices
+                .last()
+                .is_none_or(|prev| prev.dist_sq(final_pt) > 1e-4)
+            {
+                vertices.push(final_pt);
+            }
         }
+    }
+
+    if vertices.len() >= 2 && vertices[0].dist_sq(vertices[vertices.len() - 1]) <= 1e-4 {
+        vertices.pop();
     }
 
     vertices

@@ -8,13 +8,8 @@ impl MathLayout {
     pub fn to_svg(&self, x: f32, y: f32, color: &crate::model::ColorData, rotation: f32) -> String {
         let mut out = String::new();
         let fmt_color = |c: Color32| -> String {
-            format!(
-                "rgba({},{},{},{:.3})",
-                c.r(),
-                c.g(),
-                c.b(),
-                c.a() as f32 / 255.0
-            )
+            let [r, g, b, a] = c.to_srgba_unmultiplied();
+            format!("rgba({r},{g},{b},{:.3})", a as f32 / 255.0)
         };
         let default_col_c = Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a);
         let default_col = fmt_color(default_col_c);
