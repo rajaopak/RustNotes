@@ -160,7 +160,9 @@ pub(super) fn render_active_draft_and_lasso(
                 let last = path[path.len() - 1];
                 let prev = path[path.len() - 2];
                 let dir = last - prev;
-                let arrow = crate::geometry::arrowhead_geometry(last, dir, 12.0, 8.0);
+                let (arrow_len, arrow_w) =
+                    crate::geometry::connector_arrowhead_dimensions(state.stroke_width);
+                let arrow = crate::geometry::arrowhead_geometry(last, dir, arrow_len, arrow_w);
                 let p_tip = page_to_screen(arrow[0].to_pos2());
                 let p_l = page_to_screen(arrow[1].to_pos2());
                 let p_r = page_to_screen(arrow[2].to_pos2());

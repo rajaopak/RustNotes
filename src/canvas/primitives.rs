@@ -967,15 +967,15 @@ pub fn draw_non_stroke_object(
                     painter.line_segment([p1, p2], stroke);
                 }
 
-                // Render panah di ujung akhir (end marker)
+                let (arrow_len, arrow_w) =
+                    crate::geometry::connector_arrowhead_dimensions(style.stroke_width);
+
+                // Render panah di ujung akhir (end marker) dalam koordinat halaman (page_to_screen sudah mengalikan zoom)
                 if style.end_marker == crate::model::MarkerKind::Arrow {
                     let last = path.len() - 1;
                     let incoming = path[last] - path[last - 1];
                     let arrow = crate::geometry::arrowhead_geometry(
-                        path[last],
-                        incoming,
-                        (12.0 * zoom).max(6.0),
-                        (9.0 * zoom).max(5.0),
+                        path[last], incoming, arrow_len, arrow_w,
                     );
                     let screen_arrow: Vec<Pos2> = arrow
                         .into_iter()
@@ -988,15 +988,11 @@ pub fn draw_non_stroke_object(
                     ));
                 }
 
-                // Render panah di ujung awal (start marker)
+                // Render panah di ujung awal (start marker) dalam koordinat halaman
                 if style.start_marker == crate::model::MarkerKind::Arrow {
                     let incoming = path[0] - path[1];
-                    let arrow = crate::geometry::arrowhead_geometry(
-                        path[0],
-                        incoming,
-                        (12.0 * zoom).max(6.0),
-                        (9.0 * zoom).max(5.0),
-                    );
+                    let arrow =
+                        crate::geometry::arrowhead_geometry(path[0], incoming, arrow_len, arrow_w);
                     let screen_arrow: Vec<Pos2> = arrow
                         .into_iter()
                         .map(|p| page_to_screen(p.to_pos2()))
