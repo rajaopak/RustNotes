@@ -635,3 +635,118 @@ fn test_find_alignment_guides_far_no_snap() {
     assert_eq!(snap_adjust, Vec2::ZERO);
     assert!(guides.is_empty());
 }
+
+#[test]
+fn test_curved_mindmap_connector_exits_and_enters_outside_shapes() {
+    use crate::geometry::connectors::connector_polyline;
+    use crate::model::{
+        ColorData, ConnectionSite, ConnectorEnd, ConnectorRoute, ConnectorStyle, DrawObject,
+        MarkerKind, ShapeKind,
+    };
+
+    let black = ColorData {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 255,
+    };
+    let center_box = DrawObject::Shape {
+        id: "center".into(),
+        shape_type: ShapeKind::Rectangle,
+        x: 100.0,
+        y: 200.0,
+        width: 80.0,
+        height: 40.0,
+        color: black.clone(),
+        stroke_width: 1.5,
+        fill: None,
+        rotation: 0.0,
+        corner_radius: 6.0,
+        label: None,
+        locked: false,
+        curve_points: Vec::new(),
+    };
+    let right_branch = DrawObject::Shape {
+        id: "right".into(),
+        shape_type: ShapeKind::Rectangle,
+        x: 240.0,
+        y: 140.0,
+        width: 80.0,
+        height: 32.0,
+        color: black.clone(),
+        stroke_width: 1.5,
+        fill: None,
+        rotation: 0.0,
+        corner_radius: 4.0,
+        label: None,
+        locked: false,
+        curve_points: Vec::new(),
+    };
+    let conn = DrawObject::Connector {
+        id: "conn-mindmap".into(),
+        start: ConnectorEnd::Attached {
+            shape_id: "center".into(),
+            site: ConnectionSite::Right,
+        },
+        end: ConnectorEnd::Attached {
+            shape_id: "right".into(),
+            site: ConnectionSite::Left,
+        },
+        route: ConnectorRoute::Curved,
+        control_points: Vec::new(),
+        style: ConnectorStyle {
+            stroke_color: black,
+            stroke_width: 1.5,
+            start_marker: MarkerKind::None,
+            end_marker: MarkerKind::Arrow,
+        },
+        locked: false,
+    };
+
+    let objects = vec![center_box, right_branch, conn.clone()];
+    let poly = connector_polyline(&conn, &objects).expect("polyline");
+    assert!(poly.len() >= 10);
+
+    let start_pt = poly[0];
+    let end_pt = poly[poly.len() - 1];
+    assert!((start_pt.x - 180.0).abs() < 1e-3);
+    assert!((end_pt.x - 240.0).abs() < 1e-3);
+
+    // Kurva tidak boleh masuk ke dalam box kanan (> end_pt.x) maupun menembus ke kiri box pusat (< start_pt.x)
+    for pt in &poly {
+        assert!(
+            pt.x >= start_pt.x - 1e-2 && pt.x <= end_pt.x + 1e-2,
+            "Titik kurva melampaui batas antar-anchor: pt.x={} vs [{}, {}]",
+            pt.x,
+            start_pt.x,
+            end_pt.x
+        );
+    }
+
+    // Vektor datang ke ujung panah kanan harus mengarah ke kanan (+X, memasuki tepi kiri target dari luar)
+    let incoming = poly[poly.len() - 1] - poly[poly.len() - 2];
+    assert!(
+        incoming.x > 0.0,
+        "Panah kurva harus masuk dari kiri ke kanan (dx > 0), bukan terbalik: dx={}",
+        incoming.x
+    );
+}
+
+#[test]
+fn test_orthogonal_connector_offset_short_gap_enters_from_outside() {
+    use crate::geometry::connectors::{Direction, route_orthogonal};
+    use crate::model::Point2D;
+
+    let start = Point2D::new(200.0, 100.0);
+    let end = Point2D::new(260.0, 118.0);
+    let path = route_orthogonal(start, Direction::Down, end, Direction::Up, 16.0);
+    assert!(path.len() >= 2);
+    let last = path[path.len() - 1];
+    let prev = path[path.len() - 2];
+    assert!(
+        prev.y < last.y,
+        "Segmen masuk ke anchor Up harus datang dari atas (prev.y={} < end.y={})",
+        prev.y,
+        last.y
+    );
+}

@@ -846,3 +846,64 @@ fn test_shape_label_proportional_scale() {
         panic!("Object should remain Shape");
     }
 }
+
+#[test]
+fn test_rounded_rect_pill_vertices_no_duplicates_or_hairpins() {
+    use crate::geometry::curves::rounded_rect_vertices;
+
+    // Dimensi kapsul persis seperti node "Selesai (End)" yang memicu spike miter vertikal
+    let verts = rounded_rect_vertices(428.9, 283.0, 76.0, 24.3, 12.2, 0.0, 12);
+    assert!(verts.len() >= 16);
+
+    for i in 0..verts.len() {
+        let next = (i + 1) % verts.len();
+        let d2 = verts[i].dist_sq(verts[next]);
+        assert!(
+            d2 > 1e-4,
+            "Tidak boleh ada simpul duplikat/berimpit antara idx {i} dan {next}: dist_sq={d2}"
+        );
+
+        let next2 = (i + 2) % verts.len();
+        let e1 = verts[next] - verts[i];
+        let e2 = verts[next2] - verts[next];
+        let cross = e1.x * e2.y - e1.y * e2.x;
+        assert!(
+            cross >= -1e-4,
+            "Poligon rounded rect harus konveks searah tanpa pembalikan 180° (miter spike) di idx {next}: cross={cross}"
+        );
+    }
+}
+
+#[test]
+fn test_connector_arrowhead_page_space_zoom_invariance() {
+    use crate::geometry::connectors::{arrowhead_geometry, connector_arrowhead_dimensions};
+    use crate::model::Point2D;
+
+    let (arrow_len, arrow_w) = connector_arrowhead_dimensions(1.5);
+    assert!((7.5..=22.0).contains(&arrow_len));
+    assert!((5.5..=16.0).contains(&arrow_w));
+
+    let tip = Point2D::new(300.0, 200.0);
+    let incoming = Point2D::new(1.0, 0.0);
+    let arrow = arrowhead_geometry(tip, incoming, arrow_len, arrow_w);
+
+    for zoom in [0.5_f32, 1.0, 2.0, 3.0] {
+        let screen_pts: Vec<Pos2> = arrow
+            .iter()
+            .map(|p| Pos2::new(p.x * zoom + 40.0, p.y * zoom + 25.0))
+            .collect();
+        let base_mid = screen_pts[1].lerp(screen_pts[2], 0.5);
+        let screen_len = (screen_pts[0] - base_mid).length();
+        let screen_width = (screen_pts[1] - screen_pts[2]).length();
+        assert!(
+            (screen_len - arrow_len * zoom).abs() < 1e-3,
+            "Panjang panah di layar harus proporsional linear terhadap zoom={zoom}: got {screen_len}, expected {}",
+            arrow_len * zoom
+        );
+        assert!(
+            (screen_width - arrow_w * zoom).abs() < 1e-3,
+            "Lebar panah di layar harus proporsional linear terhadap zoom={zoom}: got {screen_width}, expected {}",
+            arrow_w * zoom
+        );
+    }
+}

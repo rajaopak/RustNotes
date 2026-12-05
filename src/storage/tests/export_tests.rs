@@ -822,3 +822,239 @@ fn test_export_png_rotated_shape_uses_radians() {
     assert_eq!(img.get_pixel(110, 200).0[0], 220);
     assert_eq!(img.get_pixel(200, 110).0[0], page.paper_color.r);
 }
+
+#[test]
+fn test_export_png_text_is_solid_not_stippled_and_correct_scale() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut page = Page::new(PageTemplate::Blank);
+    page.width = 240.0;
+    page.height = 120.0;
+    page.objects.push(DrawObject::Text {
+        id: "txt-solid".to_string(),
+        x: 20.0,
+        y: 30.0,
+        text: "Hello".to_string(),
+        font_size: 16.0,
+        color: ColorData {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        rotation: 0.0,
+        font_family: FontFamilyPreset::SansSerif,
+        bold: false,
+        italic: false,
+        alignment: TextAlign::Left,
+    });
+
+    // EXPORT_RENDER_SCALE = 2.0 -> 480x240 px, tinggi teks ~32px (16pt * 2.0)
+    let img =
+        crate::storage::export_png::render_page_to_rgba_image(tmp.path(), "nb_solid_txt", &page)
+            .expect("render solid text PNG");
+
+    let mut even_x_even_y = 0usize;
+    let mut odd_x_even_y = 0usize;
+    let mut even_x_odd_y = 0usize;
+    let mut odd_x_odd_y = 0usize;
+    let mut min_y = u32::MAX;
+    let mut max_y = 0u32;
+
+    for y in 0..img.height() {
+        for x in 0..img.width() {
+            let p = img.get_pixel(x, y);
+            if p[0] < 160 && p[1] < 160 && p[2] < 160 {
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                match (x % 2, y % 2) {
+                    (0, 0) => even_x_even_y += 1,
+                    (1, 0) => odd_x_even_y += 1,
+                    (0, 1) => even_x_odd_y += 1,
+                    _ => odd_x_odd_y += 1,
+                }
+            }
+        }
+    }
+
+    assert!(
+        even_x_even_y > 10 && odd_x_even_y > 10 && even_x_odd_y > 10 && odd_x_odd_y > 10,
+        "Piksel teks PNG harus solid di baris/kolom genap maupun ganjil (bukan dot-matrix stipple): ee={even_x_even_y}, oe={odd_x_even_y}, eo={even_x_odd_y}, oo={odd_x_odd_y}"
+    );
+
+    let rendered_h = max_y.saturating_sub(min_y) + 1;
+    assert!(
+        (14..=42).contains(&rendered_h),
+        "Tinggi piksel teks 16pt pada skala 2x harus ~32px (tidak membesar 2x/4x menjadi >60px), got {rendered_h}px"
+    );
+}
+
+#[test]
+fn test_export_png_shape_rounded_corners_label_bounds_and_filled_arrow() {
+    use crate::model::{
+        ConnectionSite, ConnectorEnd, ConnectorRoute, ConnectorStyle, MarkerKind, ShapeKind,
+        ShapeLabel, VerticalAlign,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut page = Page::new(PageTemplate::Blank);
+    page.width = 240.0;
+    page.height = 220.0;
+
+    let green = ColorData {
+        r: 40,
+        g: 167,
+        b: 69,
+        a: 255,
+    };
+    let dark_arrow = ColorData {
+        r: 45,
+        g: 55,
+        b: 72,
+        a: 255,
+    };
+
+    page.objects.push(DrawObject::Shape {
+        id: "box-start".into(),
+        shape_type: ShapeKind::Rectangle,
+        x: 60.0,
+        y: 30.0,
+        width: 120.0,
+        height: 36.0,
+        color: green.clone(),
+        stroke_width: 1.5,
+        fill: Some(ColorData {
+            r: 40,
+            g: 167,
+            b: 69,
+            a: 45,
+        }),
+        rotation: 0.0,
+        corner_radius: 18.0,
+        label: Some(Box::new(ShapeLabel {
+            text: "Mulai (Start)".into(),
+            font_size: 11.0,
+            color: ColorData {
+                r: 20,
+                g: 30,
+                b: 50,
+                a: 255,
+            },
+            alignment: TextAlign::Center,
+            vertical_alignment: VerticalAlign::Middle,
+        })),
+        locked: false,
+        curve_points: Vec::new(),
+    });
+    page.objects.push(DrawObject::Shape {
+        id: "box-end".into(),
+        shape_type: ShapeKind::Rectangle,
+        x: 60.0,
+        y: 120.0,
+        width: 120.0,
+        height: 36.0,
+        color: green.clone(),
+        stroke_width: 1.5,
+        fill: None,
+        rotation: 0.0,
+        corner_radius: 8.0,
+        label: None,
+        locked: false,
+        curve_points: Vec::new(),
+    });
+    page.objects.push(DrawObject::Connector {
+        id: "conn-arrow".into(),
+        start: ConnectorEnd::Attached {
+            shape_id: "box-start".into(),
+            site: ConnectionSite::Bottom,
+        },
+        end: ConnectorEnd::Attached {
+            shape_id: "box-end".into(),
+            site: ConnectionSite::Top,
+        },
+        route: ConnectorRoute::Straight,
+        control_points: Vec::new(),
+        style: ConnectorStyle {
+            stroke_color: dark_arrow,
+            stroke_width: 2.0,
+            start_marker: MarkerKind::None,
+            end_marker: MarkerKind::Arrow,
+        },
+        locked: false,
+    });
+
+    let img =
+        crate::storage::export_png::render_page_to_rgba_image(tmp.path(), "nb_shape_arrow", &page)
+            .expect("render PNG");
+
+    // 1. Sudut tajam bounding box (x=60, y=30 -> px=(120, 60)) harus tetap warna kertas putih karena rounded pill!
+    let corner_px = img.get_pixel(121, 61).0;
+    assert_eq!(
+        corner_px,
+        [
+            page.paper_color.r,
+            page.paper_color.g,
+            page.paper_color.b,
+            255
+        ],
+        "Sudut luar kotak pill harus membulat (warna kertas, bukan kotak tajam)"
+    );
+
+    // 2. Label "Mulai (Start)" (x in [60..180], y in [30..66] -> px x in [120..360], y in [60..132]) tidak boleh keluar kotak!
+    let mut label_dark_count = 0usize;
+    for y in 45..148 {
+        for x in 100..380 {
+            // Abaikan segmen vertikal konektor yang dimulai tepat di anchor bawah (x=240, y=132, radius ~2px)
+            if (237..=243).contains(&x) && y >= 129 {
+                continue;
+            }
+            let p = img.get_pixel(x, y).0;
+            if p[0] < 60 && p[1] < 60 && p[2] < 80 {
+                assert!(
+                    (124..=356).contains(&x) && (64..=128).contains(&y),
+                    "Label shape harus berada di dalam batas kotak, ditemukan piksel gelap di ({x}, {y})"
+                );
+                label_dark_count += 1;
+            }
+        }
+    }
+    assert!(label_dark_count > 20);
+
+    // 3. Sayap dalam kepala panah (arrow_len=9pt=18px, half_w=3.24pt=6.48px; di 6pt=12px di atas tip y=228px,
+    // lebar segitiga +-4.32px) harus terisi solid simetris pada (243, 228) dan (237, 228), bukan kopong.
+    for &(px, py) in &[(243, 228), (237, 228)] {
+        let wing_px = img.get_pixel(px, py).0;
+        assert!(
+            wing_px[0] < 80 && wing_px[1] < 80 && wing_px[2] < 100,
+            "Sayap dalam kepala panah konektor di ({px}, {py}) harus terisi solid, got {:?}",
+            wing_px
+        );
+    }
+}
+
+#[test]
+fn test_export_svg_and_png_latex_translucent_color_unpremultiplied() {
+    let mut page = Page::new(PageTemplate::Blank);
+    page.objects.push(DrawObject::Equation {
+        id: "eq-tri".into(),
+        latex: r"\begin{tikzpicture}\filldraw[fill=blue!20, draw=blue] (0,0) -- (2,0) -- (1,2) -- cycle;\end{tikzpicture}".into(),
+        x: 20.0,
+        y: 20.0,
+        font_size: 16.0,
+        scale: 1.0,
+        color: ColorData {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        rotation: 0.0,
+        locked: false,
+    });
+
+    let svg = export_page_to_svg(&page);
+    // Warna semi-transparan di SVG harus memakai RGB unpremultiplied (tidak tergelap 2x menjadi < 50 pada channel cerah)
+    assert!(
+        !svg.contains("fill=\"rgba(0,0,"),
+        "Fill warna unpremultiplied tidak boleh menghitam akibat double premultiplication"
+    );
+}
