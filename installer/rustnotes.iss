@@ -1,8 +1,8 @@
 ; Inno Setup Script for RustNotes (Windows x86_64)
-; Compile with: ISCC.exe /DMyAppVersion=0.0.3 installer\rustnotes.iss
+; Compile with: ISCC.exe /DMyAppVersion=0.0.4 installer\rustnotes.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.3"
+  #define MyAppVersion "0.0.4"
 #endif
 
 #ifndef BuildDir
