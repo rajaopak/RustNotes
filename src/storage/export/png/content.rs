@@ -1,5 +1,8 @@
 use super::equation_raster::render_equation_to_image;
-use super::primitives::{blend_pixel, draw_capsule_segment, draw_egui_text, is_stroke_dash_on};
+use super::primitives::{
+    blend_pixel, draw_capsule_segment, draw_egui_shape_label, draw_egui_text, fill_polygon_px,
+    is_stroke_dash_on,
+};
 use crate::model::Page;
 use crate::storage::notebook_store::load_asset_from_notebook;
 use std::path::Path;
@@ -206,7 +209,23 @@ pub(super) fn render_page_objects_to_image(
                     }
                     _ => {
                         let center = rect.center();
-                        let verts: Vec<eframe::egui::Pos2> = if rotation.abs() > 0.001 {
+                        let verts: Vec<eframe::egui::Pos2> = if *shape_type
+                            == crate::model::ShapeKind::Rectangle
+                            && *corner_radius > 0.0
+                        {
+                            crate::geometry::curves::rounded_rect_vertices(
+                                *x,
+                                *y,
+                                *width,
+                                *height,
+                                *corner_radius,
+                                *rotation,
+                                12,
+                            )
+                            .into_iter()
+                            .map(|v| eframe::egui::Pos2::new(v.x * scale, v.y * scale))
+                            .collect()
+                        } else if rotation.abs() > 0.001 {
                             let raw = crate::geometry::shape_vertices(
                                 *shape_type,
                                 *x * scale,
@@ -240,28 +259,7 @@ pub(super) fn render_page_objects_to_image(
                         if let Some(f) = fill
                             && verts.len() >= 3
                         {
-                            let (mut min_x, mut max_x) = (f32::INFINITY, f32::NEG_INFINITY);
-                            let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
-                            for v in &verts {
-                                min_x = min_x.min(v.x);
-                                max_x = max_x.max(v.x);
-                                min_y = min_y.min(v.y);
-                                max_y = max_y.max(v.y);
-                            }
-                            let px_min = min_x.floor().max(0.0) as i32;
-                            let px_max = max_x.ceil().min(width_px as f32 - 1.0) as i32;
-                            let py_min = min_y.floor().max(0.0) as i32;
-                            let py_max = max_y.ceil().min(height_px as f32 - 1.0) as i32;
-                            let fill_rgba = [f.r, f.g, f.b, f.a];
-                            for py in py_min..=py_max {
-                                for px in px_min..=px_max {
-                                    let p =
-                                        eframe::egui::Pos2::new(px as f32 + 0.5, py as f32 + 0.5);
-                                    if crate::geometry::point_in_polygon(p, &verts) {
-                                        blend_pixel(img, px, py, fill_rgba);
-                                    }
-                                }
-                            }
+                            fill_polygon_px(img, &verts, [f.r, f.g, f.b, f.a]);
                         }
                         for i in 0..verts.len() {
                             draw_capsule_segment(
@@ -291,37 +289,25 @@ pub(super) fn render_page_objects_to_image(
                         safe_h,
                         8.0,
                     );
-                    let center_x = *x + *width / 2.0;
-                    let center_y = *y + *height / 2.0;
-                    let char_w = auto_font * 0.55;
-                    let max_line_len = lbl
-                        .text
-                        .lines()
-                        .map(|l| l.chars().count())
-                        .max()
-                        .unwrap_or(1)
-                        .max(1) as f32;
-                    let lines_cnt = lbl.text.lines().count().max(1) as f32;
-                    let text_w = max_line_len * char_w;
-                    let text_h = lines_cnt * auto_font * 1.25;
-                    let tx = (center_x - text_w / 2.0).max(*x);
-                    let ty = (center_y - text_h / 2.0).max(*y);
+                    let min_x = if *width >= 0.0 { *x } else { *x + *width };
+                    let min_y = if *height >= 0.0 { *y } else { *y + *height };
+                    let center_x = min_x + width.abs() * 0.5;
+                    let center_y = min_y + height.abs() * 0.5;
 
-                    draw_egui_text(
+                    draw_egui_shape_label(
                         img,
                         fonts,
-                        tx,
-                        ty,
+                        center_x,
+                        center_y,
+                        safe_w,
+                        safe_h,
                         &lbl.text,
                         auto_font,
                         [lbl.color.r, lbl.color.g, lbl.color.b, lbl.color.a],
                         scale,
                         *rotation,
-                        crate::model::FontFamilyPreset::SansSerif,
-                        false,
-                        false,
-                        crate::model::TextAlign::Left,
-                        None,
+                        lbl.alignment,
+                        lbl.vertical_alignment,
                     );
                 }
             }
@@ -383,28 +369,27 @@ pub(super) fn render_page_objects_to_image(
                 let hh = *height * 0.5;
 
                 let border_col = [235, 208, 116, 255];
-                let r_border = (1.2 * scale).max(1.0);
+                let r_border = (0.8 * scale).max(0.75);
                 let fill_rgba = [color.r, color.g, color.b, color.a];
+                let sticky_verts: Vec<eframe::egui::Pos2> =
+                    crate::geometry::curves::rounded_rect_vertices(
+                        *x, *y, *width, *height, 4.0, rot, 6,
+                    )
+                    .into_iter()
+                    .map(|v| eframe::egui::Pos2::new(v.x * scale, v.y * scale))
+                    .collect();
+                fill_polygon_px(img, &sticky_verts, fill_rgba);
+                for i in 0..sticky_verts.len() {
+                    draw_capsule_segment(
+                        img,
+                        sticky_verts[i],
+                        sticky_verts[(i + 1) % sticky_verts.len()],
+                        r_border,
+                        border_col,
+                    );
+                }
 
                 let (text_x, text_y) = if rot.abs() <= 1e-4 {
-                    let x0 = (*x * scale).round().max(0.0) as i32;
-                    let y0 = (*y * scale).round().max(0.0) as i32;
-                    let x1 = ((*x + *width) * scale).round().min(width_px as f32 - 1.0) as i32;
-                    let y1 = ((*y + *height) * scale).round().min(height_px as f32 - 1.0) as i32;
-                    for py in y0..=y1 {
-                        for px in x0..=x1 {
-                            blend_pixel(img, px, py, fill_rgba);
-                        }
-                    }
-                    let tl = eframe::egui::Pos2::new(x0 as f32, y0 as f32);
-                    let tr = eframe::egui::Pos2::new(x1 as f32, y0 as f32);
-                    let br = eframe::egui::Pos2::new(x1 as f32, y1 as f32);
-                    let bl = eframe::egui::Pos2::new(x0 as f32, y1 as f32);
-                    draw_capsule_segment(img, tl, tr, r_border, border_col);
-                    draw_capsule_segment(img, tr, br, r_border, border_col);
-                    draw_capsule_segment(img, br, bl, r_border, border_col);
-                    draw_capsule_segment(img, bl, tl, r_border, border_col);
-
                     let tx = match alignment {
                         crate::model::TextAlign::Left => *x + 10.0,
                         crate::model::TextAlign::Center => cx,
@@ -414,47 +399,6 @@ pub(super) fn render_page_objects_to_image(
                 } else {
                     let cos_a = rot.cos();
                     let sin_a = rot.sin();
-                    let rot_pt = |lx: f32, ly: f32| {
-                        eframe::egui::Pos2::new(
-                            (cx + lx * cos_a - ly * sin_a) * scale,
-                            (cy + lx * sin_a + ly * cos_a) * scale,
-                        )
-                    };
-                    let tl = rot_pt(-hw, -hh);
-                    let tr = rot_pt(hw, -hh);
-                    let br = rot_pt(hw, hh);
-                    let bl = rot_pt(-hw, hh);
-                    let verts = vec![tl, tr, br, bl];
-
-                    let px_min = tl.x.min(tr.x).min(br.x).min(bl.x).floor().max(0.0) as i32;
-                    let px_max =
-                        tl.x.max(tr.x)
-                            .max(br.x)
-                            .max(bl.x)
-                            .ceil()
-                            .min(width_px as f32 - 1.0) as i32;
-                    let py_min = tl.y.min(tr.y).min(br.y).min(bl.y).floor().max(0.0) as i32;
-                    let py_max =
-                        tl.y.max(tr.y)
-                            .max(br.y)
-                            .max(bl.y)
-                            .ceil()
-                            .min(height_px as f32 - 1.0) as i32;
-
-                    for py in py_min..=py_max {
-                        for px in px_min..=px_max {
-                            let p = eframe::egui::Pos2::new(px as f32 + 0.5, py as f32 + 0.5);
-                            if crate::geometry::point_in_polygon(p, &verts) {
-                                blend_pixel(img, px, py, fill_rgba);
-                            }
-                        }
-                    }
-
-                    draw_capsule_segment(img, tl, tr, r_border, border_col);
-                    draw_capsule_segment(img, tr, br, r_border, border_col);
-                    draw_capsule_segment(img, br, bl, r_border, border_col);
-                    draw_capsule_segment(img, bl, tl, r_border, border_col);
-
                     let pad = 10.0;
                     let local_pos = match alignment {
                         crate::model::TextAlign::Left => {
@@ -486,6 +430,7 @@ pub(super) fn render_page_objects_to_image(
                     *italic,
                     *alignment,
                     None,
+                    Some((*width - 20.0).max(10.0)),
                 );
             }
             crate::model::DrawObject::Text {
@@ -517,6 +462,7 @@ pub(super) fn render_page_objects_to_image(
                     *italic,
                     *alignment,
                     Some(approx_w),
+                    None,
                 );
             }
             crate::model::DrawObject::Equation {
@@ -531,7 +477,6 @@ pub(super) fn render_page_objects_to_image(
             } => {
                 render_equation_to_image(
                     latex, *font_size, *eq_scale, *x, *y, *rotation, color, scale, fonts, img,
-                    width_px, height_px,
                 );
             }
             crate::model::DrawObject::Connector { style, .. } => {
@@ -551,26 +496,25 @@ pub(super) fn render_page_objects_to_image(
                             eframe::egui::Pos2::new(poly[i + 1].x * scale, poly[i + 1].y * scale);
                         draw_capsule_segment(img, p1, p2, r_stroke, stroke_rgba);
                     }
+                    let (arrow_len_pt, arrow_w_pt) =
+                        crate::geometry::connector_arrowhead_dimensions(style.stroke_width);
                     let mut draw_arrow =
                         |tip_pt: crate::model::Point2D, tail_pt: crate::model::Point2D| {
-                            let dir = crate::model::Point2D::new(
-                                (tip_pt.x - tail_pt.x) * scale,
-                                (tip_pt.y - tail_pt.y) * scale,
-                            );
+                            let dir = tip_pt - tail_pt;
                             if dir.x * dir.x + dir.y * dir.y > 1e-6 {
-                                let arrow_len = (style.stroke_width * 3.5 * scale).max(8.0 * scale);
                                 let [t, l, r] = crate::geometry::arrowhead_geometry(
-                                    crate::model::Point2D::new(tip_pt.x * scale, tip_pt.y * scale),
+                                    tip_pt,
                                     dir,
-                                    arrow_len,
-                                    arrow_len,
+                                    arrow_len_pt,
+                                    arrow_w_pt,
                                 );
-                                let tp = eframe::egui::Pos2::new(t.x, t.y);
-                                let lp = eframe::egui::Pos2::new(l.x, l.y);
-                                let rp = eframe::egui::Pos2::new(r.x, r.y);
-                                draw_capsule_segment(img, tp, lp, r_stroke, stroke_rgba);
-                                draw_capsule_segment(img, tp, rp, r_stroke, stroke_rgba);
-                                draw_capsule_segment(img, lp, rp, r_stroke, stroke_rgba);
+                                let tp = eframe::egui::Pos2::new(t.x * scale, t.y * scale);
+                                let lp = eframe::egui::Pos2::new(l.x * scale, l.y * scale);
+                                let rp = eframe::egui::Pos2::new(r.x * scale, r.y * scale);
+                                fill_polygon_px(img, &[tp, lp, rp], stroke_rgba);
+                                draw_capsule_segment(img, tp, lp, 0.5, stroke_rgba);
+                                draw_capsule_segment(img, tp, rp, 0.5, stroke_rgba);
+                                draw_capsule_segment(img, lp, rp, 0.5, stroke_rgba);
                             }
                         };
                     if style.end_marker == crate::model::MarkerKind::Arrow {

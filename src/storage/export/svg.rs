@@ -550,6 +550,8 @@ pub fn export_page_to_svg(page: &Page) -> String {
                     ));
 
                     // Arrow markers
+                    let (arrow_len, arrow_w) =
+                        crate::geometry::connector_arrowhead_dimensions(style.stroke_width);
                     let mut write_arrow =
                         |tip_pt: crate::model::Point2D, tail_pt: crate::model::Point2D| {
                             let dir = crate::model::Point2D::new(
@@ -557,9 +559,8 @@ pub fn export_page_to_svg(page: &Page) -> String {
                                 tip_pt.y - tail_pt.y,
                             );
                             if dir.x * dir.x + dir.y * dir.y > 1e-6 {
-                                let arrow_len = (style.stroke_width * 3.5).max(9.0);
                                 let [t, l, r] = crate::geometry::arrowhead_geometry(
-                                    tip_pt, dir, arrow_len, arrow_len,
+                                    tip_pt, dir, arrow_len, arrow_w,
                                 );
                                 out.push_str(&format!(
                                 "<polygon points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"{stroke_str}\"/>\n",

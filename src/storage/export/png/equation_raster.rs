@@ -1,4 +1,4 @@
-use super::primitives::{blend_pixel, draw_capsule_segment, draw_egui_text};
+use super::primitives::{draw_capsule_segment, draw_egui_text, fill_polygon_px};
 use crate::model::ColorData;
 
 #[allow(clippy::too_many_arguments)]
@@ -13,8 +13,6 @@ pub(super) fn render_equation_to_image(
     scale: f32,
     fonts: &eframe::egui::text::Fonts,
     img: &mut image::RgbaImage,
-    width_px: u32,
-    height_px: u32,
 ) {
     let layout = crate::geometry::math::MathLayout::compute_scaled(latex, font_size, eq_scale);
     let col = [color.r, color.g, color.b, color.a];
@@ -37,7 +35,7 @@ pub(super) fn render_equation_to_image(
         }
     };
 
-    let to_rgba = |c: eframe::egui::Color32| [c.r(), c.g(), c.b(), c.a()];
+    let to_rgba = |c: eframe::egui::Color32| c.to_srgba_unmultiplied();
     let draw_arrow = |img_buf: &mut image::RgbaImage,
                       tip: eframe::egui::Pos2,
                       from: eframe::egui::Pos2,
@@ -55,9 +53,9 @@ pub(super) fn render_equation_to_image(
         let base = tip - u * h_len;
         let v1 = base + perp * half_w;
         let v2 = base - perp * half_w;
-        draw_capsule_segment(img_buf, tip, v1, (r_s * 0.85).max(0.8), rgba);
-        draw_capsule_segment(img_buf, tip, v2, (r_s * 0.85).max(0.8), rgba);
-        draw_capsule_segment(img_buf, v1, v2, (r_s * 0.85).max(0.8), rgba);
+        fill_polygon_px(img_buf, &[tip, v1, v2], rgba);
+        draw_capsule_segment(img_buf, tip, v1, (r_s * 0.6).max(0.5), rgba);
+        draw_capsule_segment(img_buf, tip, v2, (r_s * 0.6).max(0.5), rgba);
     };
     let draw_dashed = |img_buf: &mut image::RgbaImage,
                        p1: eframe::egui::Pos2,
@@ -91,46 +89,6 @@ pub(super) fn render_equation_to_image(
             }
         }
     };
-    let fill_poly_px =
-        |img_buf: &mut image::RgbaImage, verts: &[eframe::egui::Pos2], fill_rgba: [u8; 4]| {
-            if verts.len() < 3 {
-                return;
-            }
-            let min_x = verts
-                .iter()
-                .map(|p| p.x)
-                .fold(f32::INFINITY, f32::min)
-                .floor()
-                .max(0.0) as i32;
-            let max_x = verts
-                .iter()
-                .map(|p| p.x)
-                .fold(f32::NEG_INFINITY, f32::max)
-                .ceil()
-                .min(width_px as f32 - 1.0) as i32;
-            let min_y = verts
-                .iter()
-                .map(|p| p.y)
-                .fold(f32::INFINITY, f32::min)
-                .floor()
-                .max(0.0) as i32;
-            let max_y = verts
-                .iter()
-                .map(|p| p.y)
-                .fold(f32::NEG_INFINITY, f32::max)
-                .ceil()
-                .min(height_px as f32 - 1.0) as i32;
-            for py in min_y..=max_y {
-                for px in min_x..=max_x {
-                    if crate::geometry::point_in_polygon(
-                        eframe::egui::Pos2::new(px as f32 + 0.5, py as f32 + 0.5),
-                        verts,
-                    ) {
-                        blend_pixel(img_buf, px, py, fill_rgba);
-                    }
-                }
-            }
-        };
 
     for item in &layout.items {
         match item {
@@ -157,6 +115,7 @@ pub(super) fn render_equation_to_image(
                     false,
                     *is_italic,
                     crate::model::TextAlign::Left,
+                    None,
                     None,
                 );
             }
@@ -191,6 +150,7 @@ pub(super) fn render_equation_to_image(
                     *is_bold,
                     *is_italic,
                     crate::model::TextAlign::Left,
+                    None,
                     None,
                 );
             }
@@ -294,7 +254,7 @@ pub(super) fn render_equation_to_image(
                     })
                     .collect();
                 if let Some(fc) = fill {
-                    fill_poly_px(img, &spts, to_rgba(*fc));
+                    fill_polygon_px(img, &spts, to_rgba(*fc));
                 }
                 if stroke_color.is_some() || fill.is_none() {
                     let eff_rgba = stroke_color.map(to_rgba).unwrap_or(col);
@@ -328,7 +288,7 @@ pub(super) fn render_equation_to_image(
                     )));
                 }
                 if let Some(fc) = fill {
-                    fill_poly_px(img, &spts, to_rgba(*fc));
+                    fill_polygon_px(img, &spts, to_rgba(*fc));
                 }
                 if let Some(sc) = stroke_color {
                     let r_s = (*stroke_width * scale * 0.5).max(0.8);
